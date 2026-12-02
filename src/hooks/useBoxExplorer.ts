@@ -6,9 +6,6 @@ import { boxSelector, userSelector } from "@/redux/slices/userSlice";
 import type { BoxFolder } from "@/types/BoxUiElements";
 import type { ContentExplorerInstance, FolderInfo } from "@/types/ss";
 import { useFolderNavigation } from "./useFolderNavigation";
-// [PROTO-CACHE-REFRESH] 1/5: 試作（フォルダ取得キャッシュ・更新ボタン）。未使用。有効にする手順は src/prototypes/box-cache-refresh/README.md
-// import { useBoxExplorerWithRefresh } from "@/prototypes/box-cache-refresh/useBoxExplorerWithRefresh";
-// import { useBoxFolderCacheOptions } from "@/prototypes/box-cache-refresh/useExplorerCacheRefresh";
 
 type UseBoxExplorerOptions = {
   rootFolderId: string;
@@ -58,8 +55,6 @@ export const useBoxExplorer = ({
     handleNavigate,
     handleGoBack,
     handleGoForward,
-    // [PROTO-CACHE-REFRESH] 2/5: useFolderNavigation を useBoxExplorerWithRefresh に差し替え、handleRefresh を受け取って、下の return に足す
-    // handleRefresh,
   } = useFolderNavigation({
     rootFolderId,
     initialFolder,
@@ -67,7 +62,6 @@ export const useBoxExplorer = ({
     savedIndex,
     restoreTargetId,
   });
-  // [PROTO-CACHE-REFRESH] 4/5（前半）: const cacheOptions = useBoxFolderCacheOptions();
 
   // 復元先は「マウント時点」の値で固定する。離脱時のフォルダは、移動のたびに Redux 側で更新されるため、
   // そのまま show の依存に使うと、移動のたびに show し直してしまう。
@@ -136,8 +130,6 @@ export const useBoxExplorer = ({
       //       onSelectFile({ id: item.id, name: item.name }),
       //   },
       // ],
-      // [PROTO-CACHE-REFRESH] 3/5: フォルダ取得を 5 分間キャッシュする中継処理（キャッシュが有効なときだけ中身が入る）
-      // ...cacheOptions,   // 併せて、この effect の依存配列に cacheOptions を足す
       // このアプリの Explorer はコラボレート対象フォルダを選ぶための画面。
       // ファイル・フォルダの変更系操作は画面から行わせない（UI 上のボタン非表示のみで、Box 側の権限は変えない）。
       canUpload: false,
@@ -184,6 +176,5 @@ export const useBoxExplorer = ({
     handleGoBack,
     handleGoForward,
     hasBoxToken,
-    // [PROTO-CACHE-REFRESH] 2/5（続き）: handleRefresh,
   };
 };

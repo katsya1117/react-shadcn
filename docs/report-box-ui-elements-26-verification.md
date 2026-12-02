@@ -24,7 +24,7 @@
 | 方法 | 内容 |
 | --- | --- |
 | 静的な比較 | バンドルのソース（難読化済み）から、ラッパー（`window.Box.ContentExplorer`）の公開 API、`currentFolderId` の扱い、フォルダ取得の仕組みなどを、23 と 26 で比べた |
-| 動作の比較（jsdom） | Node.js の jsdom 上で、各バンドルを読み込み、`new Box.ContentExplorer()` → `show()` を実行した。Box の API は、`requestInterceptor`（このアプリの試作のキャッシュと同じ方法）で、偽の応答に差し替えた。フォルダのクリック、パンくず、`navigateTo`、`hide()` などの操作を、**同じ手順で 23 と 26 に行い、結果を比べた** |
+| 動作の比較（jsdom） | Node.js の jsdom 上で、各バンドルを読み込み、`new Box.ContentExplorer()` → `show()` を実行した。Box の API は、`requestInterceptor`（削除した試作のキャッシュと同じ方法）で、偽の応答に差し替えた。フォルダのクリック、パンくず、`navigateTo`、`hide()` などの操作を、**同じ手順で 23 と 26 に行い、結果を比べた** |
 
 偽の Box は、`R` の下に `FolderA`（その下に `FolderA1`）、`FolderB`（ファイル 1 件）を持つ木。
 
@@ -42,9 +42,9 @@
 | 8 | `show()` を、`hide()` せずに、もう一度呼ぶ | 再描画（イベントは増えない） | 同じ | 同じ |
 | 9 | `hide()` の後に、同じインスタンスで、`show()` し直す | 動く | 動く | 同じ |
 | 10 | `hide()` で、リスナーが外れ、コンテナが空になる | そうなる | そうなる | 同じ |
-| 11 | `requestInterceptor` / `responseInterceptor` が、通信のたびに呼ばれる（試作のキャッシュが依存） | 呼ばれる | 呼ばれる | 同じ |
+| 11 | `requestInterceptor` / `responseInterceptor` が、通信のたびに呼ばれる（削除した試作のキャッシュが依存していた） | 呼ばれる | 呼ばれる | 同じ |
 | 12 | フォルダ取得の `fields`（20 項目）、`sort`、`direction`、`limit`、`offset` | 同じ | 同じ | 同じ |
-| 13 | フォルダ取得は、`forceFetch: true` 固定（試作のキャッシュの前提） | 固定 | 固定 | 同じ |
+| 13 | フォルダ取得は、`forceFetch: true` 固定（削除した試作のキャッシュの前提だった） | 固定 | 固定 | 同じ |
 | 14 | `canDownload: false` などで、ダウンロードの項目が出ない | 出ない | 出ない | 同じ |
 | 15 | `itemActions`（行の「…」メニューへの独自項目）が動く。`type` で、ファイルの行だけに出し分けられる。`onAction` に、アイテムが渡る | 動く | 動く | 同じ |
 | 16 | ファイル名のクリックで、`select` イベントが**届かない**（`canPreview: false`） | 届かない | 届かない | 同じ |

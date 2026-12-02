@@ -18,7 +18,6 @@ const baseProps = {
   canGoForward: true,
   onGoBack: jest.fn(),
   onGoForward: jest.fn(),
-  onRefresh: jest.fn(),
   onCopyPath: jest.fn(),
   onOpenBox: jest.fn(),
   onOpenExplorer: jest.fn(),
@@ -101,39 +100,19 @@ describe("PathBar", () => {
     expect(container.querySelector(".custom-class")).toBeInTheDocument();
   });
 
-  it("onRefresh を渡さないとき（本番相当）は、更新ボタンを出さない", () => {
-    renderPathBar({ onRefresh: undefined });
-
-    expect(screen.queryByLabelText("最新の情報に更新")).not.toBeInTheDocument();
-    // 戻る/進むは、そのまま出る
-    expect(screen.getByLabelText("戻る")).toBeInTheDocument();
-    expect(screen.getByLabelText("進む")).toBeInTheDocument();
-  });
-
-  it("更新ボタンを押すと onRefresh が呼ばれる", async () => {
-    const onRefresh = jest.fn();
-    const { user } = renderPathBar({ onRefresh });
-
-    await user.click(screen.getByLabelText("最新の情報に更新"));
-
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("更新ボタンは、「戻る」「進む」の後ろ（左側のナビゲーションの並び）に置かれる", () => {
+  it("ボタンは、左に「戻る」「進む」、右に「パスをコピー」「Boxで開く」「Box Driveで開く」の順に並ぶ", () => {
     renderPathBar();
 
     const labels = screen
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
 
-    expect(labels.slice(0, 3)).toEqual(["戻る", "進む", "最新の情報に更新"]);
-    // 右側の操作（コピー等）とは、別の並び
-    expect(labels.slice(3)).toEqual(["パスをコピー", "Boxで開く", "Box Driveで開く"]);
-  });
-
-  it("戻る・進むが無効でも、更新ボタンは押せる", () => {
-    renderPathBar({ canGoBack: false, canGoForward: false });
-
-    expect(screen.getByLabelText("最新の情報に更新")).toBeEnabled();
+    expect(labels).toEqual([
+      "戻る",
+      "進む",
+      "パスをコピー",
+      "Boxで開く",
+      "Box Driveで開く",
+    ]);
   });
 });
