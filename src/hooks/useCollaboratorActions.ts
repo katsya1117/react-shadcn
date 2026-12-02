@@ -14,7 +14,7 @@ import { autoCompleteSelector } from "@/redux/slices/autoCompleteSlice";
 import {
   createCollaborations,
   deleteCollaborations,
-  getFolderCollaborations,
+  lookupFolderCollaborations,
   updateCollaborations,
 } from "@/redux/slices/ssSlice";
 import type { Collaborator, RoleType } from "@/types/ss";
@@ -26,36 +26,38 @@ import {
 type UseCollaboratorActionsOptions = {
   /** 操作の対象フォルダ ID（いま開いているフォルダ） */
   currentFolderId: string;
-  /** 変更後に呼ぶ、一覧の更新処理。失敗したら reject する。 */
-  refresh: () => Promise<void>;
 };
 
-/** 変更 1 件の流れ（API → 一覧の更新 → 通知）を表す設定。 */
+/** 変更 1 件の流れ（API → 通知）を表す設定。 */
 type MutationSpec = {
   /** mutation thunk の実行（API 1 回だけ）。失敗したら reject する。 */
   execute: () => Promise<unknown>;
-  /** execute が失敗したときの通知文 */
+  /** execute が失敗したときの通知文（引数は、reject された値） */
   errorMessage: (error: unknown) => string;
   successMessage: string;
-  /** API は成功したが、一覧の更新に失敗したときの通知文 */
-  refreshErrorMessage: string;
-  /** 一覧の更新まで成功したときに実行する後処理 */
+  /** 成功したときに実行する後処理 */
   onSuccess?: () => void;
 };
 
-/** rejectWithValue の文字列はそのまま使い、それ以外は固定文にする。 */
-const stringOr = (fallback: string) => (error: unknown) =>
-  typeof error === "string" ? error : fallback;
+/**
+ * 失敗の通知文を作る。「何に失敗したか」を先頭に置き、理由が文字列で取れれば、後ろに足す。
+ * 理由は、thunk が rejectWithValue で返す文字列（`parseApiError` が作る。サーバーのエラー文か、「予期せぬエラーが発生しました。」）。
+ */
+const failureMessage = (action: string, reason: unknown) =>
+  typeof reason === "string" && reason
+    ? `${action}に失敗しました: ${reason}`
+    : `${action}に失敗しました`;
 
 /**
  * コラボレーターの追加・削除・ロール更新と、追加フォームの状態を扱うフック。
  *
- * 3 つの操作は、どれも「API を 1 回呼ぶ → 一覧を更新する → 通知する」という同じ流れ（runMutation）。
- * 一覧の更新方法は呼び出し側が決める（refresh）。このフックは、一覧の取得・表示には関与しない。
+ * 3 つの操作は、どれも「API を 1 回呼ぶ → 通知する」という同じ流れ（runMutation）。
+ * 一覧の更新は、ここでは行わない。thunk が成功したときに、その応答の内容で、ssSlice が一覧を更新する。
+ * 変更の直後に、一覧を取り直さないのは、Box が、変更の直後は、古い一覧を返すことがあり、
+ * 更新した内容を、古い一覧で、上書きしてしまうため。
  */
 export const useCollaboratorActions = ({
   currentFolderId,
-  refresh,
 }: UseCollaboratorActionsOptions) => {
   const dispatch = useAppDispatch();
   const groups = useSelector(autoCompleteSelector.groupsSelector());
@@ -79,41 +81,36 @@ export const useCollaboratorActions = ({
     resetForm();
   }
 
-  // ----- 実行中の管理 -----
-  // 実行中の操作の数で持つ（重なっても、最後の 1 件が終わるまで true のまま）。
-  const [pendingCount, setPendingCount] = useState(0);
-  const isMutating = pendingCount > 0;
+  // ----- 読み込み中の表示 -----
+  // 実行中の操作が 1 件でもあれば、isMutating が true になる（画面は、読み込み中の表示を出し、ボタンを押せなくする）。
+  // 真偽値ではなく「件数」で持つ理由: 操作が重なったとき（例: 削除 A の実行中に、削除 B を始めた）、
+  // 真偽値だと、先に終わった A が false に戻して、B の実行中なのに表示が消えるため。
+  // 件数なら、A が終わっても 1 件残るので、B が終わるまで消えない。
+  const [runningCount, setRunningCount] = useState(0);
+  const isMutating = runningCount > 0;
 
-  const withPending = useCallback(async (task: () => Promise<void>) => {
-    setPendingCount((count) => count + 1);
+  /** 読み込み中の表示を出しながら、処理を実行する。失敗しても、必ず、件数を戻す。 */
+  const runWithLoading = useCallback(async (task: () => Promise<void>) => {
+    setRunningCount((count) => count + 1);
     try {
       await task();
     } finally {
-      setPendingCount((count) => count - 1);
+      setRunningCount((count) => count - 1);
     }
   }, []);
 
   // ----- 共通の流れ -----
-  const runMutation = useCallback(
-    async (spec: MutationSpec) => {
-      try {
-        await spec.execute();
-      } catch (error) {
-        toast.error(spec.errorMessage(error));
-        return;
-      }
+  const runMutation = useCallback(async (spec: MutationSpec) => {
+    try {
+      await spec.execute();
+    } catch (error) {
+      toast.error(spec.errorMessage(error));
+      return;
+    }
 
-      try {
-        // 成功後に一覧を再取得して、親子関係を含む最終状態を Box のレスポンスで揃える。
-        await refresh();
-        toast.success(spec.successMessage);
-        spec.onSuccess?.();
-      } catch {
-        toast.error(spec.refreshErrorMessage);
-      }
-    },
-    [refresh],
-  );
+    toast.success(spec.successMessage);
+    spec.onSuccess?.();
+  }, []);
 
   // ----- 操作 -----
   const add = useCallback(async () => {
@@ -124,14 +121,15 @@ export const useCollaboratorActions = ({
       selectedCollaborator.value,
     );
 
-    await withPending(async () => {
-      // 重複チェックには最新の一覧が必要。キャッシュ（TTL 内）は他の人の変更で古い可能性があるため使わず、
+    await runWithLoading(async () => {
+      // 重複チェックには最新の一覧が必要。他の人の変更で、保持している一覧が古い可能性があるため、
       // 追加のたびに必ず取得する（追加は人手の操作で回数が少なく、取得 1 回のコストは小さい）。
+      // 取得結果は、state に保存しない（直前の変更を、古い一覧で上書きしないため）。
       let existingRows: GetFolderCollaborationsResponse[];
       try {
-        existingRows = (
-          await dispatch(getFolderCollaborations(currentFolderId)).unwrap()
-        ).data;
+        existingRows = await dispatch(
+          lookupFolderCollaborations(currentFolderId),
+        ).unwrap();
       } catch {
         toast.error("コラボレーター一覧の取得に失敗しました");
         return;
@@ -159,9 +157,8 @@ export const useCollaboratorActions = ({
 
       await runMutation({
         execute: () => dispatch(createCollaborations(params)).unwrap(),
-        errorMessage: stringOr("コラボレーターの追加に失敗しました"),
+        errorMessage: (e) => failureMessage("コラボレーターの追加", e),
         successMessage: `${selectedCollaborator.label} を追加しました`,
-        refreshErrorMessage: "追加は完了しましたが一覧の更新に失敗しました",
         onSuccess: resetForm,
       });
     });
@@ -170,32 +167,31 @@ export const useCollaboratorActions = ({
     dispatch,
     groups,
     resetForm,
-    runMutation,
     selectedCollaborator,
     selectedRole,
-    withPending,
+    runMutation,
+    runWithLoading,
   ]);
 
   const remove = useCallback(
     (collaborator: Collaborator) =>
-      withPending(() =>
+      runWithLoading(() =>
         runMutation({
           // collaborator.id は collaboration レコードの ID（user/group ID ではない）。
           execute: () =>
             dispatch(
               deleteCollaborations({ collaborationId: collaborator.id }),
             ).unwrap(),
-          errorMessage: () => "コラボレーターの削除に失敗しました",
+          errorMessage: (e) => failureMessage("コラボレーターの削除", e),
           successMessage: `${collaborator.name} を削除しました`,
-          refreshErrorMessage: "削除は完了しましたが一覧の更新に失敗しました",
         }),
       ),
-    [dispatch, runMutation, withPending],
+    [dispatch, runMutation, runWithLoading],
   );
 
   const updateRole = useCallback(
     (collaborator: Collaborator, role: RoleType) =>
-      withPending(() =>
+      runWithLoading(() =>
         runMutation({
           execute: () =>
             dispatch(
@@ -204,12 +200,11 @@ export const useCollaboratorActions = ({
                 params: { role },
               }),
             ).unwrap(),
-          errorMessage: stringOr("コラボレーターのロール更新に失敗しました"),
+          errorMessage: (e) => failureMessage("コラボレーターのロール更新", e),
           successMessage: `${collaborator.name} のロールを更新しました`,
-          refreshErrorMessage: "更新は完了しましたが一覧の更新に失敗しました",
         }),
       ),
-    [dispatch, runMutation, withPending],
+    [dispatch, runMutation, runWithLoading],
   );
 
   return {

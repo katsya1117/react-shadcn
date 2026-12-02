@@ -49,12 +49,9 @@ jest.mock("@/components/ss/CollaborationPanel", () => ({
     onSelectedCollaboratorChange,
     collaborators,
     folderName,
-    isListOpen,
-    onToggleList,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }: any) => (
-    <div data-testid="collaboration-panel" data-list-open={String(isListOpen)}>
-      <button onClick={onToggleList}>toggle-list</button>
+    <div data-testid="collaboration-panel">
       <span data-testid="folder-name">{folderName}</span>
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       {collaborators?.map((c: any, i: number) => (
@@ -117,7 +114,7 @@ import {
   ExplorerRestoreSkeleton,
   CollaborationPanelSkeleton,
 } from "./SS";
-import { configureCollaborationsCache, ssSliceReducer } from "@/redux/slices/ssSlice";
+import { ssSliceReducer } from "@/redux/slices/ssSlice";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { BoxApi } from "@/api";
@@ -403,7 +400,6 @@ describe("toCollaborationListItem", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collab = screen.getByTestId("collaborator");
       expect(collab.textContent).not.toContain("inherited");
@@ -425,7 +421,6 @@ describe("toCollaborationListItem", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collab = screen.getByTestId("collaborator");
       expect(collab.textContent).toContain("inherited");
@@ -446,7 +441,6 @@ describe("toCollaborationListItem", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collab = screen.getByTestId("collaborator");
       expect(collab.textContent).not.toContain("inherited");
@@ -467,7 +461,6 @@ describe("toCollaborationListItem", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       expect(screen.getByTestId("collaborator")).toBeInTheDocument();
     });
@@ -486,7 +479,6 @@ describe("toCollaborationListItem", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       expect(screen.getByTestId("collaborator")).toBeInTheDocument();
     });
@@ -522,7 +514,6 @@ describe("toCollaborationListItem", () => {
       });
 
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const spans = screen.queryAllByTestId("collaborator");
       expect(spans.some((s) => s.textContent?.includes("inherited"))).toBe(true);
@@ -676,7 +667,9 @@ describe("SSContent ハンドラ", () => {
 
     // parseApiError(non-Axios error) returns fallback string
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("予期せぬエラーが発生しました。");
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("予期せぬエラーが発生しました。"),
+      );
     });
   });
 
@@ -711,7 +704,7 @@ describe("SSContent ハンドラ", () => {
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
-        "コラボレーターの削除に失敗しました",
+        "コラボレーターの削除に失敗しました: 予期せぬエラーが発生しました。",
       );
     });
   });
@@ -747,7 +740,9 @@ describe("SSContent ハンドラ", () => {
 
     // parseApiError(non-Axios error) returns fallback string
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("予期せぬエラーが発生しました。");
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("予期せぬエラーが発生しました。"),
+      );
     });
   });
 
@@ -757,7 +752,6 @@ describe("SSContent ハンドラ", () => {
       .mockRejectedValue(new Error("fetch fail"));
 
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
@@ -852,82 +846,6 @@ describe("追加ブランチカバレッジ", () => {
     });
   });
 
-  it("handleAddCollaborator 成功後の refreshCollaborations 失敗で '追加は完了しましたが...' を表示（line 458）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-    // 初回ロード成功、成功後のリフレッシュは失敗
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValueOnce({ data: [] }) // 一覧を開いたときの取得
-      .mockResolvedValueOnce({ data: [] }) // 追加時の重複チェック用の取得
-      .mockRejectedValueOnce(new Error("refresh fail")); // 追加後の再取得
-
-    const { user } = makeStore();
-    // 一覧を開いて初回取得（成功）を済ませる。以降の変更後の再取得（失敗）を検証する。
-    await user.click(screen.getByText("toggle-list"));
-    await waitFor(() =>
-      expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1),
-    );
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "追加は完了しましたが一覧の更新に失敗しました",
-      );
-    });
-  });
-
-  it("handleRemoveCollaborator 成功後の refreshCollaborations 失敗で '削除は完了しましたが...' を表示（line 491）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "deleteCollaborations")
-      .mockResolvedValue({ data: true });
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValueOnce({ data: [] })
-      .mockRejectedValueOnce(new Error("refresh fail"));
-
-    const { user } = makeStore();
-    // 一覧を開いて初回取得（成功）を済ませる。以降の変更後の再取得（失敗）を検証する。
-    await user.click(screen.getByText("toggle-list"));
-    await waitFor(() =>
-      expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1),
-    );
-    await user.click(screen.getByText("remove-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "削除は完了しましたが一覧の更新に失敗しました",
-      );
-    });
-  });
-
-  it("handleUpdateCollaboratorRole 成功後の refreshCollaborations 失敗で '更新は完了しましたが...' を表示（line 523）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "updateCollaboration")
-      .mockResolvedValue({ data: {} as any });
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValueOnce({ data: [] })
-      .mockRejectedValueOnce(new Error("refresh fail"));
-
-    const { user } = makeStore();
-    // 一覧を開いて初回取得（成功）を済ませる。以降の変更後の再取得（失敗）を検証する。
-    await user.click(screen.getByText("toggle-list"));
-    await waitFor(() =>
-      expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1),
-    );
-    await user.click(screen.getByText("update-role"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "更新は完了しましたが一覧の更新に失敗しました",
-      );
-    });
-  });
-
   it("sort: canEdit が混在する collaborators を正しくソートする（line 332）", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
@@ -950,7 +868,6 @@ describe("追加ブランチカバレッジ", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collabs = screen.queryAllByTestId("collaborator");
       expect(collabs).toHaveLength(2);
@@ -1004,7 +921,6 @@ describe("追加ブランチカバレッジ", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collab = screen.getByTestId("collaborator");
       expect(collab.textContent).toContain("名称未設定");
@@ -1033,7 +949,6 @@ describe("追加ブランチカバレッジ", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collabs = screen.queryAllByTestId("collaborator");
       expect(collabs).toHaveLength(2);
@@ -1064,7 +979,6 @@ describe("追加ブランチカバレッジ", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collabs = screen.queryAllByTestId("collaborator");
       expect(collabs).toHaveLength(2);
@@ -1095,7 +1009,6 @@ describe("追加ブランチカバレッジ", () => {
         ],
       });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => {
       const collabs = screen.queryAllByTestId("collaborator");
       expect(collabs).toHaveLength(2);
@@ -1157,13 +1070,13 @@ describe("追加ブランチカバレッジ", () => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
     );
 
-    // 1 回目の dispatch は重複チェック用の一覧取得（getFolderCollaborations）。これは成功させ、
+    // 1 回目の dispatch は重複チェック用の一覧取得（lookupFolderCollaborations）。これは成功させ、
     // 2 回目以降（createCollaborations）を「文字列でないエラー」で失敗させる。
     dispatchSpy
       .mockImplementationOnce(
         () =>
           Object.assign(Promise.resolve(), {
-            unwrap: () => Promise.resolve({ folderId: "f", data: [] }),
+            unwrap: () => Promise.resolve([]),
           }) as never,
       )
       .mockReturnValue(dispatchUnwrapRejectsWith(new Error("non-string error")));
@@ -1250,77 +1163,21 @@ describe("追加ブランチカバレッジ", () => {
 
 // Box SDK の生成・show・hide・イベント購読・トークンの決定は、src/hooks/useBoxExplorer.test.tsx で検証している。
 
-// ===== コラボレーター一覧の取得（畳み・キャッシュ）=====
+// ===== コラボレーター一覧の取得 =====
 
 describe("コラボレーター一覧の取得タイミング", () => {
   const fetchSpy = () => BoxApi.prototype.getFolderCollaborations as unknown as jest.Mock;
 
-  it("初期表示（畳んだ状態）では一覧を取得しない", async () => {
+  it("表示したとき、現在のフォルダの一覧を取得する", async () => {
     makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
-        "data-list-open",
-        "false",
-      ),
-    );
-    expect(fetchSpy()).not.toHaveBeenCalled();
-  });
-
-  it("一覧を開いたときに取得する", async () => {
-    const { user } = makeStore();
-
-    await user.click(screen.getByText("toggle-list"));
 
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
     expect(fetchSpy()).toHaveBeenCalledWith(VALID_ROOT_FOLDER_ID, expect.anything());
   });
 
-  it("閉じて開き直したら、再取得する（キャッシュは既定で無効）", async () => {
+  it("フォルダが変わったら、新しいフォルダの一覧を取得する", async () => {
     const { user } = makeStore();
-
-    await user.click(screen.getByText("toggle-list")); // 開く → 取得
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
-    await user.click(screen.getByText("toggle-list")); // 閉じる
-    await user.click(screen.getByText("toggle-list")); // 再度開く → 再取得
-
-    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
-    expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
-      "data-list-open",
-      "true",
-    );
-  });
-
-  describe("キャッシュを有効にしたとき（VITE_BOX_COLLABORATIONS_CACHE=true）", () => {
-    beforeEach(() => {
-      configureCollaborationsCache({ enabled: true });
-    });
-    afterEach(() => {
-      configureCollaborationsCache({ enabled: false });
-    });
-
-    it("閉じて開き直しても、5分以内なら再取得しない", async () => {
-      const { user } = makeStore();
-
-      await user.click(screen.getByText("toggle-list")); // 開く → 取得
-      await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
-      await user.click(screen.getByText("toggle-list")); // 閉じる
-      await user.click(screen.getByText("toggle-list")); // 再度開く
-
-      expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
-        "data-list-open",
-        "true",
-      );
-      expect(fetchSpy()).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it("フォルダを移動すると一覧は畳んだ状態に戻る", async () => {
-    const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
-    expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
-      "data-list-open",
-      "true",
-    );
 
     // 別フォルダへ移動したことにして再描画させる（select-collaborator の state 更新で再描画される）
     (useFolderNavigation as any).mockReturnValue(
@@ -1334,50 +1191,37 @@ describe("コラボレーター一覧の取得タイミング", () => {
     );
     await user.click(screen.getByText("select-collaborator"));
 
-    expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
-      "data-list-open",
-      "false",
-    );
-  });
-
-  it("一覧を畳んだまま追加すると、重複チェックのために一覧を取得し、追加後は再取得しない", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-    const { user } = makeStore();
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
-    });
-    // 取得は重複チェックの 1 回のみ（畳んでいるので追加後の再取得はしない）
-    expect(fetchSpy()).toHaveBeenCalledTimes(1);
-  });
-
-  it("追加後は一覧キャッシュを破棄し、次に開いたとき取得し直す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-    const { user } = makeStore();
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(fetchSpy()).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByText("toggle-list"));
-
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
+    expect(fetchSpy()).toHaveBeenLastCalledWith("child-folder", expect.anything());
   });
 
-  it("追加時の重複チェックは、キャッシュが新しくても必ず取得し直す", async () => {
+  it("復元中は、一覧を取得しない", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({ isRestoring: true }),
+    );
+    makeStore();
+
+    // 復元中は、パスバーもパネルも出ない（上のテストと同じ）。描画が落ち着くまで待ってから、取得していないことを確認する
+    await waitFor(() =>
+      expect(screen.queryByTestId("path-bar")).not.toBeInTheDocument(),
+    );
+    expect(fetchSpy()).not.toHaveBeenCalled();
+  });
+
+  it("追加すると、表示時の 1 回と、重複チェックの 1 回だけ取得する（追加後は取り直さない）", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
+      .mockResolvedValue({
+        data: {
+          id: "c-new",
+          role: "viewer",
+          can_view_path: true,
+          accessible_by: { id: "new-user", name: "New User", type: "user" },
+          item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+        } as any,
+      });
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
-    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1)); // 開いたときの取得（キャッシュ済み）
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByText("select-collaborator"));
     await user.click(screen.getByText("add-collaborator"));
@@ -1385,15 +1229,16 @@ describe("コラボレーター一覧の取得タイミング", () => {
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
     });
-    // 開いたとき 1 回 + 追加時の重複チェック 1 回 + 追加後の再取得 1 回
-    expect(fetchSpy()).toHaveBeenCalledTimes(3);
+    expect(fetchSpy()).toHaveBeenCalledTimes(2);
+    // 一覧には、追加の応答の内容が出る
+    expect(screen.getByText("New User")).toBeInTheDocument();
   });
 
-  it("他の人が追加済みで、キャッシュが古くても、追加時の取得結果で重複を検出して止める", async () => {
+  it("他の人が追加済みで、表示中の一覧が古くても、追加時の取得結果で重複を検出して止める", async () => {
     const createSpy = jest.spyOn(BoxApi.prototype, "createCollaborations");
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValueOnce({ data: [] }) // 開いたとき: まだ誰もいない（キャッシュされる）
+      .mockResolvedValueOnce({ data: [] }) // 表示したとき: まだ誰もいない
       .mockResolvedValueOnce({
         data: [
           {
@@ -1406,7 +1251,6 @@ describe("コラボレーター一覧の取得タイミング", () => {
         ],
       }); // 追加時: その間に他の人が追加していた
     const { user } = makeStore();
-    await user.click(screen.getByText("toggle-list"));
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByText("select-collaborator"));

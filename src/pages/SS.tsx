@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useSelector } from "react-redux";
 
@@ -11,7 +11,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
-  ensureFolderCollaborations,
   getFolderCollaborations,
   ssActions,
   ssSelector,
@@ -23,9 +22,6 @@ import { useCollaboratorActions } from "@/hooks/useCollaboratorActions";
 import { PathBar } from "@/components/ss/PathBar";
 import { LoadingOverlay } from "@/components/common/LoadingOverlay";
 import { useBoxExplorer } from "@/hooks/useBoxExplorer";
-// [PROTO-CACHE-REFRESH] 1/5: 試作（フォルダ取得キャッシュ・更新ボタン）。未使用。有効にする手順は src/prototypes/box-cache-refresh/README.md
-// （この画面の分は、useRefreshAll の import だけ。ほかは src/hooks/useBoxExplorer.ts にある）
-// import { useRefreshAll } from "@/prototypes/box-cache-refresh/useExplorerCacheRefresh";
 import { useAppDispatch } from "@/redux/hooks";
 import { UrlPath } from "@/constants/UrlPath";
 import { SHARE_AREAS } from "@/config/shareAreaConfig";
@@ -105,7 +101,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
 
   // ----- Selectors -----
   const userCd = useSelector(userSelector.loginUserCdSelector());
-  const collaborationsByFolderId = useSelector(ssSelector.byFolderIdSelector());
+  const collaborationsByFolderId = useSelector(ssSelector.collaborationsByFolderIdSelector());
   const rememberedCurrentFolder = useSelector(
     ssSelector.currentFolderSelector(rootFolderId),
   );
@@ -150,8 +146,6 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
     handleGoBack,
     handleGoForward,
     hasBoxToken,
-    // [PROTO-CACHE-REFRESH] 2/5: 受け取りは src/hooks/useBoxExplorer.ts 側。ここでも handleRefresh を受け取る
-    // handleRefresh,
   } = useBoxExplorer({
     rootFolderId,
     initialFolder,
@@ -164,7 +158,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   // 「…」メニューの独自項目（itemActions）で選んだファイルを、コラボレーションの操作対象にする。
   // 未選択のときは、従来どおり「今開いているフォルダ」が対象。設計は docs/spec-box-token-downscope.md の §7。
   // 有効にするときは、[FILE-COLLAB] 1/4〜4/4 のコメントアウトを全て外す（useBoxExplorer に、選んだファイルを渡す口が要る）。
-  // 注意: コラボレーションの thunk・キャッシュ・API は、フォルダ ID 前提。ファイル対応（{ type, id } への拡張）が別途要る。
+  // 注意: コラボレーションの thunk・API は、フォルダ ID 前提。ファイル対応（{ type, id } への拡張）が別途要る。
   // const [selectedFile, setSelectedFile] = useState<{
   //   id: string;
   //   name: string;
@@ -224,41 +218,18 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
       (currentCollaborationStatus === "idle" ||
         currentCollaborationStatus === "loading"));
 
-  // 一覧は畳んだ状態を初期値とし、開いたときだけ Box から取得する（API 呼び出し回数の削減）。
-  // 開いているフォルダ ID で持つことで、フォルダを移動すると自動的に畳んだ状態に戻る。
-  const [openListFolderId, setOpenListFolderId] = useState<string | null>(null);
-  const isListOpen = openListFolderId === currentFolder.id;
-  const handleToggleList = useCallback(() => {
-    setOpenListFolderId((prev) =>
-      prev === currentFolder.id ? null : currentFolder.id,
-    );
-  }, [currentFolder.id]);
-
-  // 変更後は、全フォルダの一覧キャッシュを破棄する（親の変更は配下の継承分にも影響するため）。
-  // 開いている場合は Box の最新結果を再取得して揃える。畳んでいる場合は次に開いたときに取得する。
-  const refreshCollaborations = useCallback(async () => {
-    dispatch(ssActions.invalidateCollaborations());
-    if (!isListOpen) return;
-    await dispatch(getFolderCollaborations(currentFolder.id)).unwrap();
-  }, [currentFolder.id, dispatch, isListOpen]);
-
-
-  // 開いたときに取得する。コラボレーター一覧のキャッシュは既定で無効なので、毎回取得する
-  // （有効にしたときは、5 分以内なら取得しない。ssSlice の configureCollaborationsCache）。
+  // フォルダが変わるたびに、そのフォルダの一覧を、Box から取得する（復元中は取得しない）。
+  // 追加・削除・ロール変更の後は、取り直さない（応答の内容で、ssSlice が一覧を更新する。useCollaboratorActions の説明を参照）。
   useEffect(() => {
-    if (isRestoring || !isListOpen) return;
-    void dispatch(ensureFolderCollaborations(currentFolder.id))
+    if (isRestoring) return;
+    dispatch(getFolderCollaborations(currentFolder.id))
       .unwrap()
       .catch(() => {
         toast.error("コラボレーター一覧の取得に失敗しました");
       });
-  }, [isRestoring, isListOpen, currentFolder.id, dispatch]);
+  }, [isRestoring, currentFolder.id, dispatch]);
 
   // ----- パスバーのアクション -----
-
-  // [PROTO-CACHE-REFRESH] 4/5: 更新ボタンの処理（refreshCollaborations より後ろに置く）。
-  // あわせて、src/hooks/useBoxExplorer.ts に、cacheOptions の 1 行を足す（そちらの 4/5（前半））。
-  // const handleRefreshAll = useRefreshAll({ handleRefresh, refreshCollaborations });
 
   const handleCopyPath = useCallback(async () => {
     try {
@@ -313,7 +284,6 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
     updateRole: handleUpdateCollaboratorRole,
   } = useCollaboratorActions({
     currentFolderId: currentFolder.id,
-    refresh: refreshCollaborations,
   });
 
   // ----- Render -----
@@ -346,8 +316,6 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
               canGoForward={canGoForward}
               onGoBack={handleGoBack}
               onGoForward={handleGoForward}
-              // [PROTO-CACHE-REFRESH] 5/5: 更新ボタン（渡すと PathBar に出る）
-              // onRefresh={() => void handleRefreshAll()}
               onCopyPath={handleCopyPath}
               onOpenBox={handleOpenBox}
               onOpenExplorer={handleOpenExplorer}
@@ -378,8 +346,6 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
                   folderName={currentFolderName}
                   collaborators={collaborators}
                   isListLoading={isCollaboratorsListLoading}
-                  isListOpen={isListOpen}
-                  onToggleList={handleToggleList}
                   isBusy={isMutating}
                   selectedCollaborator={selectedCollaborator}
                   selectedRole={selectedRole}

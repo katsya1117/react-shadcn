@@ -5,14 +5,11 @@ import { configureStore } from "@reduxjs/toolkit";
 import { jest } from "@jest/globals";
 import { BoxApi } from "@/api";
 import {
-  COLLABORATIONS_TTL_MS,
-  configureCollaborationsCache,
-  isCollaborationsCacheEnabled,
-  ensureFolderCollaborations,
   ssActions,
   ssSelector,
   ssSliceReducer,
   getFolderCollaborations,
+  lookupFolderCollaborations,
   createCollaborations,
   deleteCollaborations,
   updateCollaborations,
@@ -142,7 +139,7 @@ describe("getFolderCollaborations extraReducers", () => {
     );
     const state = ssSliceReducer(undefined, action);
 
-    expect(state.byFolderId["folder1"]).toEqual(data);
+    expect(state.collaborationsByFolderId["folder1"]).toEqual(data);
     expect(state.isLoading).toBe(false);
     expect(state.collaborationStatusByFolderId["folder1"]).toBe("succeeded");
   });
@@ -259,7 +256,7 @@ describe("ssSelector デフォルト値", () => {
     expect(ssSelector.isLoadingSelector()(emptyState)).toBe(false);
   });
 
-  it("byFolderIdSelector と collaborationByFolderIdSelector は同じ byFolderId を返す", () => {
+  it("collaborationsByFolderIdSelector は、フォルダごとの一覧を返す", () => {
     const data = [{ id: "c1" }] as any[];
     const state = {
       ss: ssSliceReducer(
@@ -268,115 +265,132 @@ describe("ssSelector デフォルト値", () => {
       ),
     } as any;
 
-    expect(ssSelector.byFolderIdSelector()(state)).toEqual({ f1: data });
-    expect(ssSelector.collaborationByFolderIdSelector()(state)).toEqual({ f1: data });
+    expect(ssSelector.collaborationsByFolderIdSelector()(state)).toEqual({ f1: data });
   });
 });
 
-describe("ensureFolderCollaborations（キャッシュが無効: 既定）", () => {
-  const rows = [{ id: "c1" }] as never;
+describe("変更の応答で、一覧を更新する（変更の後に、一覧を取り直さない）", () => {
+  const row = (id: string, role: "editor" | "viewer" = "viewer") =>
+    ({
+      id,
+      role,
+      can_view_path: true,
+      accessible_by: { id: `u-${id}`, name: `User ${id}`, type: "user" },
+      item: { id: "f1", type: "folder", name: "f1" },
+    }) as never;
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it("既定ではキャッシュを使わず、毎回 Box から取得する", async () => {
-    expect(isCollaborationsCacheEnabled()).toBe(false);
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: rows });
+  /** f1 と f2 の一覧を、取得済みにしたストア（c-inherited は、両方の一覧に出る継承の行） */
+  const makeStore = () => {
     const store = configureStore({ reducer: { ss: ssSliceReducer } });
-
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-
-    expect(spy).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("ensureFolderCollaborations（一覧キャッシュ）", () => {
-  const makeStore = () => configureStore({ reducer: { ss: ssSliceReducer } });
-  const rows = [{ id: "c1" }] as never;
-
-  // キャッシュは既定で無効。このブロックでは、有効にして検証する
-  beforeEach(() => {
-    configureCollaborationsCache({ enabled: true });
-  });
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f1", data: [row("c1"), row("c-inherited")] },
+        "r",
+        "f1",
+      ),
+    );
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f2", data: [row("c-inherited")] },
+        "r",
+        "f2",
+      ),
+    );
+    return store;
+  };
+  const rowsOf = (store: ReturnType<typeof makeStore>, folderId: string) =>
+    store.getState().ss.collaborationsByFolderId[folderId];
 
   afterEach(() => {
-    configureCollaborationsCache({ enabled: false });
     jest.restoreAllMocks();
   });
 
-  it("未取得なら Box から取得し、TTL 内の 2 回目は取得しない", async () => {
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: rows });
+  it("追加: 応答の内容が、そのフォルダの一覧に足される", async () => {
+    const created = row("c-new", "editor");
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: created } as never);
     const store = makeStore();
 
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    const second = await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
+    await store.dispatch(createCollaborations({ folderId: "f1", role: "editor" }));
 
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(second).toEqual(rows);
+    expect(rowsOf(store, "f1").map((r) => r.id)).toEqual(["c1", "c-inherited", "c-new"]);
+    expect(rowsOf(store, "f2").map((r) => r.id)).toEqual(["c-inherited"]);
   });
 
-  it("フォルダが違えば別々に取得する", async () => {
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: rows });
+  it("追加: 一覧が未取得のフォルダには、足さない（一部だけの一覧を、全部のように見せない）", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: row("c-new") } as never);
     const store = makeStore();
 
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    await store.dispatch(ensureFolderCollaborations("f2")).unwrap();
+    await store.dispatch(createCollaborations({ folderId: "f-unloaded", role: "viewer" }));
 
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(store.getState().ss.collaborationsByFolderId["f-unloaded"]).toBeUndefined();
   });
 
-  it("TTL（5分）を過ぎたら取得し直す", async () => {
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: rows });
-    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+  it("追加が失敗したら、一覧は変わらない", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockRejectedValue(new Error("fail"));
     const store = makeStore();
 
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    now.mockReturnValue(1_000_000 + COLLABORATIONS_TTL_MS - 1);
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    expect(spy).toHaveBeenCalledTimes(1);
+    await store.dispatch(createCollaborations({ folderId: "f1", role: "viewer" }));
 
-    now.mockReturnValue(1_000_000 + COLLABORATIONS_TTL_MS);
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(rowsOf(store, "f1").map((r) => r.id)).toEqual(["c1", "c-inherited"]);
   });
 
-  it("invalidateCollaborations で全フォルダのキャッシュを破棄し、次は取得し直す", async () => {
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: rows });
+  it("削除: 継承の行は、保持している全フォルダの一覧から外れる", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "deleteCollaborations")
+      .mockResolvedValue({ data: true });
     const store = makeStore();
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    await store.dispatch(ensureFolderCollaborations("f2")).unwrap();
 
-    store.dispatch(ssActions.invalidateCollaborations());
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
-    await store.dispatch(ensureFolderCollaborations("f2")).unwrap();
+    await store.dispatch(deleteCollaborations({ collaborationId: "c-inherited" }));
 
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(rowsOf(store, "f1").map((r) => r.id)).toEqual(["c1"]);
+    expect(rowsOf(store, "f2")).toEqual([]);
   });
 
-  it("取得に失敗したときは reject し、キャッシュ扱いにしない", async () => {
-    const spy = jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockRejectedValueOnce(new Error("fail"))
-      .mockResolvedValue({ data: rows });
+  it("ロール変更: 応答のロールが、保持している全フォルダの一覧に反映される", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "updateCollaboration")
+      .mockResolvedValue({ data: row("c-inherited", "editor") } as never);
     const store = makeStore();
 
-    await expect(
-      store.dispatch(ensureFolderCollaborations("f1")).unwrap(),
-    ).rejects.toBeDefined();
-    await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
+    await store.dispatch(
+      updateCollaborations({ collaborationId: "c-inherited", params: { role: "editor" } }),
+    );
 
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(rowsOf(store, "f1").find((r) => r.id === "c-inherited")?.role).toBe("editor");
+    expect(rowsOf(store, "f2")[0].role).toBe("editor");
+    expect(rowsOf(store, "f1").find((r) => r.id === "c1")?.role).toBe("viewer");
+  });
+
+  it("ロール変更: 応答が空（null）のときは、送ったロールで書き換える", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "updateCollaboration")
+      .mockResolvedValue({ data: null } as never);
+    const store = makeStore();
+
+    await store.dispatch(
+      updateCollaborations({ collaborationId: "c1", params: { role: "editor" } }),
+    );
+
+    expect(rowsOf(store, "f1").find((r) => r.id === "c1")?.role).toBe("editor");
+  });
+
+  it("lookupFolderCollaborations: 一覧を返すだけで、state は変えない", async () => {
+    const remote = [row("c-remote")];
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({ data: remote } as never);
+    const store = makeStore();
+    const before = store.getState().ss;
+
+    const result = await store.dispatch(lookupFolderCollaborations("f1")).unwrap();
+
+    expect(result).toEqual(remote);
+    expect(store.getState().ss).toBe(before);
   });
 });

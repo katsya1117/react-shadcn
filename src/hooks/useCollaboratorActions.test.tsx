@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { AxiosError } from "axios";
 import type { ReactNode } from "react";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
@@ -14,7 +15,7 @@ import { useCollaboratorActions } from "./useCollaboratorActions";
 jest.mock("@/components/ui/sonner");
 
 // コラボレーターの追加・削除・ロール更新（useCollaboratorActions）の検証。
-// Box API をスパイで差し替え、「API → 一覧の更新（refresh）→ 通知」の流れと、実行中フラグ・フォームの状態を確認する。
+// Box API をスパイで差し替え、「API → 通知」の流れ（変更の後に、一覧を取り直さないこと）と、実行中フラグ・フォームの状態を確認する。
 // 画面（SS）を経由しないので、パネルのスタブやルーターは要らない。
 
 const FOLDER_ID = "f1";
@@ -47,21 +48,19 @@ const collaborator: Collaborator = {
 
 const setupHook = (
   options: {
-    refresh?: () => Promise<void>;
     folderId?: string;
     groups?: { label: string; value: string }[];
   } = {},
 ) => {
-  const refresh = options.refresh ?? jest.fn(() => Promise.resolve());
   const hook = renderHook(
     ({ folderId }: { folderId: string }) =>
-      useCollaboratorActions({ currentFolderId: folderId, refresh }),
+      useCollaboratorActions({ currentFolderId: folderId }),
     {
       wrapper: makeWrapper(options.groups),
       initialProps: { folderId: options.folderId ?? FOLDER_ID },
     },
   );
-  return { ...hook, refresh };
+  return hook;
 };
 
 const selectNewUser = (result: ReturnType<typeof setupHook>["result"]) =>
@@ -82,25 +81,25 @@ afterEach(() => {
 
 describe("useCollaboratorActions: 追加", () => {
   it("相手が未選択なら、何もしない", async () => {
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
     await act(() => result.current.add());
     expect(toast.error).not.toHaveBeenCalled();
     expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("成功したら、一覧を更新して通知し、フォームを初期値に戻す", async () => {
+  it("成功したら、通知し、フォームを初期値に戻す。変更の後に、一覧は取り直さない", async () => {
     const create = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as never });
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
     selectNewUser(result);
     act(() => result.current.setSelectedRole("editor"));
 
     await act(() => result.current.add());
 
     expect(create).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    // 取得は、重複チェックの 1 回だけ（変更の後に、取り直さない）
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
     expect(result.current.selectedCollaborator).toBeNull();
     expect(result.current.selectedRole).toBe("viewer");
@@ -139,14 +138,13 @@ describe("useCollaboratorActions: 追加", () => {
       ],
     });
     const create = jest.spyOn(BoxApi.prototype, "createCollaborations");
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
     selectNewUser(result);
 
     await act(() => result.current.add());
 
     expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
     expect(create).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
     // 失敗したときは、入力を残す（やり直せるように）
     expect(result.current.selectedCollaborator).not.toBeNull();
   });
@@ -170,84 +168,76 @@ describe("useCollaboratorActions: 追加", () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("create fail"));
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
     selectNewUser(result);
 
     await act(() => result.current.add());
 
-    expect(toast.error).toHaveBeenCalledWith("予期せぬエラーが発生しました。");
+    expect(toast.error).toHaveBeenCalledWith(
+      "コラボレーターの追加に失敗しました: 予期せぬエラーが発生しました。",
+    );
     expect(toast.success).not.toHaveBeenCalled();
-    expect(refresh).not.toHaveBeenCalled();
     expect(result.current.selectedCollaborator).not.toBeNull();
   });
 
-  it("API は成功して一覧の更新に失敗したら、その旨を通知し、入力は残す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as never });
-    const refresh = jest.fn(() => Promise.reject(new Error("refresh fail")));
-    const { result } = setupHook({ refresh });
+  it("サーバーが返したエラーの文（title 形式）は、理由として通知に添える", async () => {
+    const serverError = new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
+      status: 403,
+      data: { title: "権限がありません", errors: [{ message: "このフォルダは変更できません" }] },
+    } as never);
+    jest.spyOn(BoxApi.prototype, "createCollaborations").mockRejectedValue(serverError);
+    const { result } = setupHook();
     selectNewUser(result);
 
     await act(() => result.current.add());
 
-    expect(toast.error).toHaveBeenCalledWith("追加は完了しましたが一覧の更新に失敗しました");
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(result.current.selectedCollaborator).not.toBeNull();
-    expect(result.current.isMutating).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith(
+      "コラボレーターの追加に失敗しました: 権限がありません\nこのフォルダは変更できません",
+    );
   });
+
 });
 
 describe("useCollaboratorActions: 削除", () => {
-  it("成功したら、一覧を更新して通知する", async () => {
+  it("成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
     const del = jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockResolvedValue({ data: true });
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
 
     await act(() => result.current.remove(collaborator));
 
     expect(del).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("User1 を削除しました");
   });
 
-  it("失敗したら、エラーの中身に関わらず固定の文言で通知する", async () => {
+  it("失敗したら、「何に失敗したか」に、理由を添えて通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockRejectedValue(new Error("delete fail"));
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
 
     await act(() => result.current.remove(collaborator));
 
-    expect(toast.error).toHaveBeenCalledWith("コラボレーターの削除に失敗しました");
-    expect(refresh).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "コラボレーターの削除に失敗しました: 予期せぬエラーが発生しました。",
+    );
   });
 
-  it("API は成功して一覧の更新に失敗したら、その旨を通知する", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "deleteCollaborations")
-      .mockResolvedValue({ data: true });
-    const refresh = jest.fn(() => Promise.reject(new Error("refresh fail")));
-    const { result } = setupHook({ refresh });
-
-    await act(() => result.current.remove(collaborator));
-
-    expect(toast.error).toHaveBeenCalledWith("削除は完了しましたが一覧の更新に失敗しました");
-  });
 });
 
 describe("useCollaboratorActions: ロール更新", () => {
-  it("成功したら、一覧を更新して通知する", async () => {
+  it("成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
     const update = jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockResolvedValue({ data: {} as never });
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
 
     await act(() => result.current.updateRole(collaborator, "editor"));
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("User1 のロールを更新しました");
   });
 
@@ -255,25 +245,15 @@ describe("useCollaboratorActions: ロール更新", () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockRejectedValue(new Error("update fail"));
-    const { result, refresh } = setupHook();
+    const { result } = setupHook();
 
     await act(() => result.current.updateRole(collaborator, "editor"));
 
-    expect(toast.error).toHaveBeenCalledWith("予期せぬエラーが発生しました。");
-    expect(refresh).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "コラボレーターのロール更新に失敗しました: 予期せぬエラーが発生しました。",
+    );
   });
 
-  it("API は成功して一覧の更新に失敗したら、その旨を通知する", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "updateCollaboration")
-      .mockResolvedValue({ data: {} as never });
-    const refresh = jest.fn(() => Promise.reject(new Error("refresh fail")));
-    const { result } = setupHook({ refresh });
-
-    await act(() => result.current.updateRole(collaborator, "editor"));
-
-    expect(toast.error).toHaveBeenCalledWith("更新は完了しましたが一覧の更新に失敗しました");
-  });
 });
 
 describe("useCollaboratorActions: 実行中フラグ", () => {

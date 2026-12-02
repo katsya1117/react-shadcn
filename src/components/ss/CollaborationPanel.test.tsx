@@ -18,8 +18,6 @@ type Props = React.ComponentProps<typeof CollaborationPanel>;
 const baseProps: Props = {
   folderName: "対象フォルダ",
   collaborators: [],
-  isListOpen: true,
-  onToggleList: jest.fn(),
   isBusy: false,
   selectedCollaborator: null,
   selectedRole: "viewer",
@@ -229,61 +227,25 @@ describe("CollaborationPanel", () => {
     expect(onUpdateCollaboratorRole).not.toHaveBeenCalled();
   });
 
-  it("一覧が畳まれているときは一覧を表示せず、見出しの開閉ボタンで onToggleList を呼ぶ", async () => {
-    const onToggleList = jest.fn();
-    const { user } = renderPanel({
-      isListOpen: false,
-      onToggleList,
-      collaborators: [makeItem({ name: "Hidden User" })],
-    });
+  it("コラボレーターの一覧を、見出し「コラボレータ一覧」とともに、常に表示する", () => {
+    renderPanel({ collaborators: [makeItem({ name: "Shown User" })] });
 
-    expect(screen.queryByText("Hidden User")).not.toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "コラボレータ一覧" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-
-    await user.click(toggle);
-    expect(onToggleList).toHaveBeenCalledTimes(1);
-  });
-
-  it("一覧が開いているときは一覧を表示する（aria-expanded=true）", () => {
-    renderPanel({
-      isListOpen: true,
-      collaborators: [makeItem({ name: "Shown User" })],
-    });
-
+    expect(screen.getByText("コラボレータ一覧")).toBeInTheDocument();
     expect(screen.getByText("Shown User")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "コラボレータ一覧" }),
-    ).toHaveAttribute("aria-expanded", "true");
   });
 
-  describe("一覧の見出し（開閉アイコン）", () => {
-    it("開閉アイコンは、タイトルの右側に置かれる（タイトル → アイコンの順）", () => {
-      renderPanel({ isListOpen: false });
+  it("見出しは、開閉ボタンではない（アイコンもない）", () => {
+    renderPanel();
 
-      const toggle = screen.getByRole("button", { name: "コラボレータ一覧" });
-      const children = Array.from(toggle.childNodes);
+    expect(screen.queryByRole("button", { name: "コラボレータ一覧" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chevron-right")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chevron-down")).not.toBeInTheDocument();
+  });
 
-      expect(children[0].textContent).toBe("コラボレータ一覧");
-      expect((children[1] as HTMLElement).dataset.testid).toBe("chevron-right");
-    });
+  it("一覧専用の更新ボタンはない", () => {
+    renderPanel();
 
-    it("畳んでいるときは右向き、開いているときは下向きのアイコンを表示する", () => {
-      const { unmount } = renderPanel({ isListOpen: false });
-      expect(screen.getByTestId("chevron-right")).toBeInTheDocument();
-      expect(screen.queryByTestId("chevron-down")).not.toBeInTheDocument();
-      unmount();
-
-      renderPanel({ isListOpen: true });
-      expect(screen.getByTestId("chevron-down")).toBeInTheDocument();
-      expect(screen.queryByTestId("chevron-right")).not.toBeInTheDocument();
-    });
-
-    it("一覧専用の更新ボタンはない（更新は、パスバーの更新ボタンに集約している）", () => {
-      renderPanel({ isListOpen: true });
-
-      expect(screen.queryByLabelText("コラボレーター一覧を更新")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("refresh-cw")).not.toBeInTheDocument();
-    });
+    expect(screen.queryByLabelText("コラボレーター一覧を更新")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("refresh-cw")).not.toBeInTheDocument();
   });
 });
