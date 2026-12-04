@@ -26,33 +26,74 @@ const sliceName = "ss";
 
 const api = new BoxApi(Config.apiConfig);
 
+/**
+ * この時間内に取得、または変更の応答で更新した一覧は、取り直さない（暫定値。Box の反映遅れを測って決める）。
+ * Box は、変更の直後の一覧に、その変更が、まだ反映されないことがある（結果整合）。
+ * 取り直しを見送ることで、変更の応答で更新した内容を、古い一覧で上書きしないようにする。
+ */
+export const COLLABORATION_STALE_MS = 30_000;
+
+type GetFolderCollaborationsArg = {
+  folderId: string;
+  /** true なら、鮮度に関係なく取得する（失敗や重複の検出で、画面を実態に合わせたいとき） */
+  force?: boolean;
+};
+
 export const getFolderCollaborations = createAsyncThunk(
   sliceName + "/getFolderCollaborations",
-  async (folderId: string) => {
+  async ({ folderId }: GetFolderCollaborationsArg) => {
     // collaborations 一覧だけは folderId ごとに store へ保持する。
     // 画面側は collaborationsByFolderId[currentFolder.id] を読み、direct / inherited の判定は component で行う。
-    const response = api.getFolderCollaborations(folderId, Config.apiOption);
+    const response = await api.getFolderCollaborations(
+      folderId,
+      Config.apiOption,
+    );
     return {
       folderId,
-      data: (await response).data as GetFolderCollaborationsResponse[],
+      data: response.data as GetFolderCollaborationsResponse[],
     };
+  },
+  {
+    // false を返すと取得しない（unwrap() は ConditionError を投げる。呼び出し側で無視する）
+    condition: ({ folderId, force }, { getState }) => {
+      if (force) return true;
+      const state = (getState() as AppRootState).ss;
+      // 一覧が手元に無ければ、必ず取得する
+      if (!state.collaborationsByFolderId[folderId]) return true;
+      // 取得中は、重複して取得しない
+      if (state.collaborationStatusByFolderId[folderId] === "loading")
+        return false;
+      const fetchedAt = state.collaborationFetchedAtByFolderId[folderId] ?? 0;
+      return Date.now() - fetchedAt > COLLABORATION_STALE_MS;
+    },
   },
 );
 
+/** getFolderCollaborations が、鮮度のため取得を見送ったときのエラーか */
+export const isConditionError = (e: unknown): boolean =>
+  typeof e === "object" &&
+  e !== null &&
+  (e as { name?: string }).name === "ConditionError";
+
 /**
- * 一覧を取得して返すだけで、state には保存しない（重複チェックなど、結果をその場で使う取得）。
- * 保存すると、直前の変更（応答で更新した内容）を、古い一覧で上書きすることがある。
- * Box は、変更の直後の一覧に、その変更が、まだ反映されないことがあるため（結果整合）。
+ * 一覧が新鮮であることを確かめて（古ければ取得して）、その時点の最新の一覧を返す。
+ * 重複チェックのように、取得の後に、最新の state を読みたいときに使う。
+ * await の後は、hook で読んだ値が古くなるため、getState で読む。
  */
-export const lookupFolderCollaborations = createAsyncThunk(
-  sliceName + "/lookupFolderCollaborations",
-  async (folderId: string) =>
-    (await api.getFolderCollaborations(folderId, Config.apiOption))
-      .data as GetFolderCollaborationsResponse[],
+export const ensureFolderCollaborations = createAsyncThunk(
+  sliceName + "/ensureFolderCollaborations",
+  async (folderId: string, { dispatch, getState }) => {
+    try {
+      await dispatch(getFolderCollaborations({ folderId })).unwrap();
+    } catch (e) {
+      if (!isConditionError(e)) throw e;
+    }
+    return (getState() as AppRootState).ss.collaborationsByFolderId[folderId];
+  },
 );
 
 // 追加・変更・削除は、成功したら、その応答の内容で、state の一覧を更新する（下の extraReducers）。
-// 変更の直後に、一覧を取り直さない理由は、lookupFolderCollaborations の説明を参照。
+// 変更の直後に、一覧を取り直さない理由は、COLLABORATION_STALE_MS の説明を参照。
 
 export const createCollaborations = createAsyncThunk(
   sliceName + "/createCollaborations",
@@ -104,6 +145,8 @@ interface SSState {
     string,
     "idle" | "loading" | "succeeded" | "failed"
   >;
+  // 一覧の最終更新時刻（取得、または変更の応答で更新）。一覧が手元にあるフォルダにだけ持つ。
+  collaborationFetchedAtByFolderId: Record<string, number>;
   currentFolderByRootId: Record<string, FolderInfo | undefined>;
   folderHistoryByRootId: Record<string, string[]>;
   historyIndexByRootId: Record<string, number>;
@@ -114,6 +157,7 @@ interface SSState {
 const initialState: SSState = {
   collaborationsByFolderId: {},
   collaborationStatusByFolderId: {},
+  collaborationFetchedAtByFolderId: {},
   currentFolderByRootId: {},
   folderHistoryByRootId: {},
   historyIndexByRootId: {},
@@ -157,13 +201,15 @@ const ssSlice = createSlice({
       .addCase(getFolderCollaborations.pending, (state, action) => {
         state.isLoading = true;
         state.error = initialSliceError;
-        state.collaborationStatusByFolderId[action.meta.arg] = "loading";
+        state.collaborationStatusByFolderId[action.meta.arg.folderId] =
+          "loading";
       })
       .addCase(getFolderCollaborations.fulfilled, (state, action) => {
         if (action.payload !== null) {
           const { folderId, data } = action.payload;
           state.collaborationsByFolderId[folderId] = data;
           state.collaborationStatusByFolderId[folderId] = "succeeded";
+          state.collaborationFetchedAtByFolderId[folderId] = Date.now();
         } else {
           state.error = setSliceError(
             "データの取得に失敗しました。",
@@ -175,7 +221,8 @@ const ssSlice = createSlice({
       .addCase(getFolderCollaborations.rejected, (state, action) => {
         state.isLoading = false;
         state.error = setSliceError(rejectedMessage);
-        state.collaborationStatusByFolderId[action.meta.arg] = "failed";
+        state.collaborationStatusByFolderId[action.meta.arg.folderId] =
+          "failed";
       });
     builder
       .addCase(createCollaborations.fulfilled, (state, action) => {
@@ -188,6 +235,7 @@ const ssSlice = createSlice({
           ...rows.filter((row) => row.id !== created.id),
           created,
         ];
+        state.collaborationFetchedAtByFolderId[folderId] = Date.now();
       })
       .addCase(deleteCollaborations.fulfilled, (state, action) => {
         const { collaborationId } = action.meta.arg;
@@ -199,6 +247,7 @@ const ssSlice = createSlice({
             state.collaborationsByFolderId[folderId] = rows.filter(
               (row) => row.id !== collaborationId,
             );
+            state.collaborationFetchedAtByFolderId[folderId] = Date.now();
           }
         }
       })
@@ -209,11 +258,19 @@ const ssSlice = createSlice({
         const canViewPath =
           updated?.can_view_path ?? params.can_view_path ?? params.canViewPath;
         // 継承された行は、配下のフォルダの一覧にも入っているので、保持している全フォルダの一覧で書き換える
-        for (const rows of Object.values(state.collaborationsByFolderId)) {
+        // 更新時刻は、その行を含む一覧（＝手元にある一覧）だけに付ける
+        for (const [folderId, rows] of Object.entries(
+          state.collaborationsByFolderId,
+        )) {
+          let touched = false;
           for (const row of rows) {
             if (row.id !== collaborationId) continue;
             if (role) row.role = role;
             if (canViewPath !== undefined) row.can_view_path = canViewPath;
+            touched = true;
+          }
+          if (touched) {
+            state.collaborationFetchedAtByFolderId[folderId] = Date.now();
           }
         }
       });

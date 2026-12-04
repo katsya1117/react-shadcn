@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   getFolderCollaborations,
+  isConditionError,
   ssActions,
   ssSelector,
 } from "@/redux/slices/ssSlice";
@@ -219,12 +220,15 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
         currentCollaborationStatus === "loading"));
 
   // フォルダが変わるたびに、そのフォルダの一覧を、Box から取得する（復元中は取得しない）。
-  // 追加・削除・ロール変更の後は、取り直さない（応答の内容で、ssSlice が一覧を更新する。useCollaboratorActions の説明を参照）。
+  // 最近取得、または変更の応答で更新した一覧は、取り直さない（COLLABORATION_STALE_MS を参照）。
+  // 追加・削除・ロール変更の後も、取り直さない（応答の内容で、ssSlice が一覧を更新する。useCollaboratorActions の説明を参照）。
   useEffect(() => {
     if (isRestoring) return;
-    dispatch(getFolderCollaborations(currentFolder.id))
+    dispatch(getFolderCollaborations({ folderId: currentFolder.id }))
       .unwrap()
-      .catch(() => {
+      .catch((e) => {
+        // 最近取得した一覧は、取り直さない（見送っただけで、失敗ではない）
+        if (isConditionError(e)) return;
         toast.error("コラボレーター一覧の取得に失敗しました");
       });
   }, [isRestoring, currentFolder.id, dispatch]);
