@@ -14,7 +14,8 @@ import { autoCompleteSelector } from "@/redux/slices/autoCompleteSlice";
 import {
   createCollaborations,
   deleteCollaborations,
-  lookupFolderCollaborations,
+  ensureFolderCollaborations,
+  getFolderCollaborations,
   updateCollaborations,
 } from "@/redux/slices/ssSlice";
 import type { Collaborator, RoleType } from "@/types/ss";
@@ -99,18 +100,31 @@ export const useCollaboratorActions = ({
     }
   }, []);
 
-  // ----- 共通の流れ -----
-  const runMutation = useCallback(async (spec: MutationSpec) => {
-    try {
-      await spec.execute();
-    } catch (error) {
-      toast.error(spec.errorMessage(error));
-      return;
-    }
+  /** 鮮度に関係なく、いまのフォルダの一覧を取り直す。結果を待たない（失敗は、一覧の状態に出る）。 */
+  const refreshList = useCallback(() => {
+    void dispatch(
+      getFolderCollaborations({ folderId: currentFolderId, force: true }),
+    );
+  }, [currentFolderId, dispatch]);
 
-    toast.success(spec.successMessage);
-    spec.onSuccess?.();
-  }, []);
+  // ----- 共通の流れ -----
+  const runMutation = useCallback(
+    async (spec: MutationSpec) => {
+      try {
+        await spec.execute();
+      } catch (error) {
+        toast.error(spec.errorMessage(error));
+        // 失敗は、画面の一覧が実態とずれているサイン（他の管理者の変更を、まだ取得していないなど）。
+        // 鮮度に関係なく取り直して、画面を実態に合わせる。
+        refreshList();
+        return;
+      }
+
+      toast.success(spec.successMessage);
+      spec.onSuccess?.();
+    },
+    [refreshList],
+  );
 
   // ----- 操作 -----
   const add = useCallback(async () => {
@@ -122,13 +136,13 @@ export const useCollaboratorActions = ({
     );
 
     await runWithLoading(async () => {
-      // 重複チェックには最新の一覧が必要。他の人の変更で、保持している一覧が古い可能性があるため、
-      // 追加のたびに必ず取得する（追加は人手の操作で回数が少なく、取得 1 回のコストは小さい）。
-      // 取得結果は、state に保存しない（直前の変更を、古い一覧で上書きしないため）。
-      let existingRows: GetFolderCollaborationsResponse[];
+      // 重複チェックには、新しい一覧が必要。最近取得した一覧なら、そのまま使い、古ければ取得する。
+      // 閾値の間に、他の管理者が追加した人は検出できないが、その場合は Box が重複で失敗し、
+      // runMutation が一覧を取り直すので、画面は実態に合う。
+      let existingRows: GetFolderCollaborationsResponse[] | undefined;
       try {
         existingRows = await dispatch(
-          lookupFolderCollaborations(currentFolderId),
+          ensureFolderCollaborations(currentFolderId),
         ).unwrap();
       } catch {
         toast.error("コラボレーター一覧の取得に失敗しました");
@@ -136,6 +150,7 @@ export const useCollaboratorActions = ({
       }
 
       if (
+        existingRows &&
         findDuplicateCollaboration(
           existingRows,
           selectedCollaborator.value,
@@ -143,6 +158,8 @@ export const useCollaboratorActions = ({
         )
       ) {
         toast.error("同じコラボレーターは既に設定されています");
+        // 画面に出ていない重複の可能性があるので、取り直して実態に合わせる
+        refreshList();
         return;
       }
 
@@ -169,6 +186,7 @@ export const useCollaboratorActions = ({
     resetForm,
     selectedCollaborator,
     selectedRole,
+    refreshList,
     runMutation,
     runWithLoading,
   ]);

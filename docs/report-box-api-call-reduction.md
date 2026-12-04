@@ -206,7 +206,7 @@ Explorer のフォルダ取得は、設定では減らせない（3.3 節）。�
 | ファイル | 内容 |
 | --- | --- |
 | `src/pages/SS.tsx` | 追加時の最新取得、`currentFolderId` の指定、`hide()` の呼び出し、変更系操作の無効化 |
-| `src/redux/slices/ssSlice.ts` | 一覧の取得ロジック（`getFolderCollaborations`）。5 分のキャッシュは削除した |
+| `src/redux/slices/ssSlice.ts` | 一覧の取得ロジック（`getFolderCollaborations`）。5 分のキャッシュは削除し、代わりに、最近取得・更新した一覧は 30 秒（暫定）取り直さない条件を入れた |
 | `src/hooks/useFolderNavigation.md` | 復元の説明を更新 |
 | テスト | `SS.test.tsx`、`ssSlice.test.ts`、`CollaborationPanel.test.tsx`を更新・追加（全体で 424 件が成功） |
 

@@ -114,7 +114,7 @@ import {
   ExplorerRestoreSkeleton,
   CollaborationPanelSkeleton,
 } from "./SS";
-import { ssSliceReducer } from "@/redux/slices/ssSlice";
+import { ssSliceReducer, COLLABORATION_STALE_MS } from "@/redux/slices/ssSlice";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { BoxApi } from "@/api";
@@ -1070,7 +1070,7 @@ describe("追加ブランチカバレッジ", () => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
     );
 
-    // 1 回目の dispatch は重複チェック用の一覧取得（lookupFolderCollaborations）。これは成功させ、
+    // 1 回目の dispatch は重複チェック用の一覧の確認（ensureFolderCollaborations。一覧が新しいときは取得しない）。これは成功させ、
     // 2 回目以降（createCollaborations）を「文字列でないエラー」で失敗させる。
     dispatchSpy
       .mockImplementationOnce(
@@ -1208,7 +1208,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).not.toHaveBeenCalled();
   });
 
-  it("追加すると、表示時の 1 回と、重複チェックの 1 回だけ取得する（追加後は取り直さない）", async () => {
+  it("追加すると、一覧が新しいので、重複チェックでも、追加後も取り直さない（取得は表示時の 1 回だけ）", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({
@@ -1229,12 +1229,12 @@ describe("コラボレーター一覧の取得タイミング", () => {
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
     });
-    expect(fetchSpy()).toHaveBeenCalledTimes(2);
+    expect(fetchSpy()).toHaveBeenCalledTimes(1);
     // 一覧には、追加の応答の内容が出る
     expect(screen.getByText("New User")).toBeInTheDocument();
   });
 
-  it("他の人が追加済みで、表示中の一覧が古くても、追加時の取得結果で重複を検出して止める", async () => {
+  it("他の人が追加済みで、表示中の一覧が古ければ、追加時の取得結果で重複を検出して止める", async () => {
     const createSpy = jest.spyOn(BoxApi.prototype, "createCollaborations");
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
@@ -1253,6 +1253,10 @@ describe("コラボレーター一覧の取得タイミング", () => {
     const { user } = makeStore();
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
 
+    // 閾値を過ぎて、表示中の一覧が古くなったことにする
+    const realNow = Date.now();
+    jest.spyOn(Date, "now").mockReturnValue(realNow + COLLABORATION_STALE_MS + 1000);
+
     await user.click(screen.getByText("select-collaborator"));
     await user.click(screen.getByText("add-collaborator"));
 
@@ -1260,5 +1264,44 @@ describe("コラボレーター一覧の取得タイミング", () => {
       expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
     });
     expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it("重複を検出したら、一覧を強制的に取り直す", async () => {
+    const existing = {
+      id: "c9",
+      accessible_by: { id: "new-user", name: "New User", type: "user" as const },
+      role: "viewer" as const,
+      item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+      can_view_path: true,
+    } as any;
+    // 表示時の一覧にすでに含まれている（一覧は新しいので、追加時は取得しない）
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({ data: [existing] });
+    const { user } = makeStore();
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
+    });
+    // 閾値以内でも、強制取得で、もう 1 回取得する
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
+  });
+
+  it("追加が失敗したら、一覧を強制的に取り直す", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockRejectedValue(new Error("conflict"));
+    const { user } = makeStore();
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
   });
 });

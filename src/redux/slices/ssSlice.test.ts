@@ -9,7 +9,9 @@ import {
   ssSelector,
   ssSliceReducer,
   getFolderCollaborations,
-  lookupFolderCollaborations,
+  ensureFolderCollaborations,
+  COLLABORATION_STALE_MS,
+  isConditionError,
   createCollaborations,
   deleteCollaborations,
   updateCollaborations,
@@ -122,7 +124,7 @@ describe("ssSlice reducers", () => {
 
 describe("getFolderCollaborations extraReducers", () => {
   it("pending: isLoading=true, error リセット, status=loading", () => {
-    const action = getFolderCollaborations.pending("req1", "folder1");
+    const action = getFolderCollaborations.pending("req1", { folderId: "folder1" });
     const state = ssSliceReducer(undefined, action);
 
     expect(state.isLoading).toBe(true);
@@ -135,7 +137,7 @@ describe("getFolderCollaborations extraReducers", () => {
     const action = getFolderCollaborations.fulfilled(
       { folderId: "folder1", data },
       "req1",
-      "folder1",
+      { folderId: "folder1" },
     );
     const state = ssSliceReducer(undefined, action);
 
@@ -148,7 +150,7 @@ describe("getFolderCollaborations extraReducers", () => {
     const action = getFolderCollaborations.fulfilled(
       null as any,
       "req1",
-      "folder1",
+      { folderId: "folder1" },
     );
     const state = ssSliceReducer(undefined, action);
 
@@ -161,7 +163,7 @@ describe("getFolderCollaborations extraReducers", () => {
     const action = getFolderCollaborations.rejected(
       new Error("network error"),
       "req1",
-      "folder1",
+      { folderId: "folder1" },
     );
     const state = ssSliceReducer(undefined, action);
 
@@ -250,7 +252,7 @@ describe("ssSelector デフォルト値", () => {
 
   it("isLoadingSelector: isLoading を返す", () => {
     const loadingState = {
-      ss: ssSliceReducer(undefined, getFolderCollaborations.pending("r", "f")),
+      ss: ssSliceReducer(undefined, getFolderCollaborations.pending("r", { folderId: "f" })),
     } as any;
     expect(ssSelector.isLoadingSelector()(loadingState)).toBe(true);
     expect(ssSelector.isLoadingSelector()(emptyState)).toBe(false);
@@ -261,7 +263,7 @@ describe("ssSelector デフォルト値", () => {
     const state = {
       ss: ssSliceReducer(
         undefined,
-        getFolderCollaborations.fulfilled({ folderId: "f1", data }, "r", "f1"),
+        getFolderCollaborations.fulfilled({ folderId: "f1", data }, "r", { folderId: "f1" }),
       ),
     } as any;
 
@@ -286,14 +288,14 @@ describe("変更の応答で、一覧を更新する（変更の後に、一覧�
       getFolderCollaborations.fulfilled(
         { folderId: "f1", data: [row("c1"), row("c-inherited")] },
         "r",
-        "f1",
+        { folderId: "f1" },
       ),
     );
     store.dispatch(
       getFolderCollaborations.fulfilled(
         { folderId: "f2", data: [row("c-inherited")] },
         "r",
-        "f2",
+        { folderId: "f2" },
       ),
     );
     return store;
@@ -380,17 +382,183 @@ describe("変更の応答で、一覧を更新する（変更の後に、一覧�
     expect(rowsOf(store, "f1").find((r) => r.id === "c1")?.role).toBe("editor");
   });
 
-  it("lookupFolderCollaborations: 一覧を返すだけで、state は変えない", async () => {
-    const remote = [row("c-remote")];
-    jest
+});
+
+describe("取得の見送り（condition）と更新時刻", () => {
+  const row = (id: string) =>
+    ({
+      id,
+      role: "viewer",
+      can_view_path: true,
+      accessible_by: { id: `u-${id}`, name: `User ${id}`, type: "user" },
+      item: { id: "f1", type: "folder", name: "f1" },
+    }) as never;
+
+  const NOW = new Date("2026-12-04T00:00:00Z").getTime();
+  let spy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(NOW);
+    spy = jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: remote } as never);
+      .mockResolvedValue({ data: [row("remote")] } as never);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const makeStore = () => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f1", data: [row("c1")] },
+        "r",
+        { folderId: "f1" },
+      ),
+    );
+    return store;
+  };
+
+  it("一覧が無ければ、取得する", async () => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    await store.dispatch(getFolderCollaborations({ folderId: "f1" })).unwrap();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("閾値以内は、取得を見送る（ConditionError）", async () => {
     const store = makeStore();
-    const before = store.getState().ss;
+    jest.setSystemTime(NOW + COLLABORATION_STALE_MS - 1);
 
-    const result = await store.dispatch(lookupFolderCollaborations("f1")).unwrap();
+    const error = await store
+      .dispatch(getFolderCollaborations({ folderId: "f1" }))
+      .unwrap()
+      .catch((e) => e);
 
-    expect(result).toEqual(remote);
-    expect(store.getState().ss).toBe(before);
+    expect(isConditionError(error)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("閾値を過ぎたら、取得する", async () => {
+    const store = makeStore();
+    jest.setSystemTime(NOW + COLLABORATION_STALE_MS + 1);
+
+    await store.dispatch(getFolderCollaborations({ folderId: "f1" })).unwrap();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("取得中は、重複して取得しない", async () => {
+    const store = makeStore();
+    store.dispatch(
+      getFolderCollaborations.pending("r2", { folderId: "f1" }),
+    );
+    jest.setSystemTime(NOW + COLLABORATION_STALE_MS + 1);
+
+    await store.dispatch(getFolderCollaborations({ folderId: "f1" }));
+
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("force なら、閾値以内でも取得する", async () => {
+    const store = makeStore();
+
+    await store
+      .dispatch(getFolderCollaborations({ folderId: "f1", force: true }))
+      .unwrap();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("変更の応答で更新した一覧も、閾値の間は取り直さない（古い一覧で上書きしない）", async () => {
+    const store = makeStore();
+    jest.setSystemTime(NOW + COLLABORATION_STALE_MS + 1);
+    jest
+      .spyOn(BoxApi.prototype, "deleteCollaborations")
+      .mockResolvedValue(undefined as never);
+
+    await store.dispatch(deleteCollaborations({ collaborationId: "c1" }));
+    const error = await store
+      .dispatch(getFolderCollaborations({ folderId: "f1" }))
+      .unwrap()
+      .catch((e) => e);
+
+    expect(isConditionError(error)).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+    expect(store.getState().ss.collaborationsByFolderId.f1).toEqual([]);
+  });
+
+  it("変更の成功では、一覧が無いフォルダの更新時刻は付けない（最初の取得を妨げない）", async () => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: row("new") } as never);
+
+    await store.dispatch(
+      createCollaborations({ folderId: "f9" } as never),
+    );
+
+    expect(store.getState().ss.collaborationFetchedAtByFolderId.f9).toBeUndefined();
+    await store.dispatch(getFolderCollaborations({ folderId: "f9" })).unwrap();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("ロール変更は、その行を含む一覧の更新時刻だけを更新する", async () => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f1", data: [row("c1")] },
+        "r",
+        { folderId: "f1" },
+      ),
+    );
+    jest.setSystemTime(NOW + 10_000);
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f2", data: [row("c2")] },
+        "r",
+        { folderId: "f2" },
+      ),
+    );
+    jest.setSystemTime(NOW + 20_000);
+    jest
+      .spyOn(BoxApi.prototype, "updateCollaboration")
+      .mockResolvedValue({ data: null } as never);
+
+    await store.dispatch(
+      updateCollaborations({ collaborationId: "c1", params: { role: "editor" } }),
+    );
+
+    const at = store.getState().ss.collaborationFetchedAtByFolderId;
+    expect(at.f1).toBe(NOW + 20_000);
+    expect(at.f2).toBe(NOW + 10_000);
+  });
+
+  it("ensureFolderCollaborations: 新鮮なら取得せず、いまの一覧を返す", async () => {
+    const store = makeStore();
+
+    const rows = await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
+
+    expect(spy).not.toHaveBeenCalled();
+    expect(rows).toEqual([row("c1")]);
+  });
+
+  it("ensureFolderCollaborations: 古ければ取得して、取得後の一覧を返す", async () => {
+    const store = makeStore();
+    jest.setSystemTime(NOW + COLLABORATION_STALE_MS + 1);
+
+    const rows = await store.dispatch(ensureFolderCollaborations("f1")).unwrap();
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(rows).toEqual([row("remote")]);
+  });
+
+  it("ensureFolderCollaborations: 取得に失敗したら、reject する", async () => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    spy.mockRejectedValue(new Error("network"));
+
+    await expect(
+      store.dispatch(ensureFolderCollaborations("f1")).unwrap(),
+    ).rejects.toBeDefined();
   });
 });
