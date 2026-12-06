@@ -14,6 +14,11 @@ import type {
   CreateCollaborationsParams,
   UpdateCollaborationParams,
 } from "@/api";
+import {
+  applyPendingChanges,
+  reconcilePendingMutations,
+  type PendingChange,
+} from "@/redux/slices/ssPendingChanges";
 import type { SliceError } from "@/redux/common/error";
 import {
   initialSliceError,
@@ -26,24 +31,11 @@ const sliceName = "ss";
 
 const api = new BoxApi(Config.apiConfig);
 
-/**
- * この時間内に取得、または変更の応答で更新した一覧は、取り直さない（暫定値。Box の反映遅れを測って決める）。
- * Box は、変更の直後の一覧に、その変更が、まだ反映されないことがある（結果整合）。
- * 取り直しを見送ることで、変更の応答で更新した内容を、古い一覧で上書きしないようにする。
- */
-export const COLLABORATION_STALE_MS = 30_000;
-
-type GetFolderCollaborationsArg = {
-  folderId: string;
-  /** true なら、鮮度に関係なく取得する（失敗や重複の検出で、画面を実態に合わせたいとき） */
-  force?: boolean;
-};
-
 export const getFolderCollaborations = createAsyncThunk(
   sliceName + "/getFolderCollaborations",
-  async ({ folderId }: GetFolderCollaborationsArg) => {
-    // collaborations 一覧だけは folderId ごとに store へ保持する。
-    // 画面側は collaborationsByFolderId[currentFolder.id] を読み、direct / inherited の判定は component で行う。
+  async (folderId: string) => {
+    // collaborations 一覧だけは folderId ごとに store へ保持する（Box が返した内容を、そのまま保存する）。
+    // 画面側は、selector（collaborationRowsSelector）で、保留した変更を重ねた一覧を読む。
     const response = await api.getFolderCollaborations(
       folderId,
       Config.apiOption,
@@ -51,49 +43,16 @@ export const getFolderCollaborations = createAsyncThunk(
     return {
       folderId,
       data: response.data as GetFolderCollaborationsResponse[],
+      // 取得が完了した時刻。保留した変更の期限切れの判定に使う（reducer の中で、時刻を取らないため）
+      fetchedAt: Date.now(),
     };
   },
-  {
-    // false を返すと取得しない（unwrap() は ConditionError を投げる。呼び出し側で無視する）
-    condition: ({ folderId, force }, { getState }) => {
-      if (force) return true;
-      const state = (getState() as AppRootState).ss;
-      // 一覧が手元に無ければ、必ず取得する
-      if (!state.collaborationsByFolderId[folderId]) return true;
-      // 取得中は、重複して取得しない
-      if (state.collaborationStatusByFolderId[folderId] === "loading")
-        return false;
-      const fetchedAt = state.collaborationFetchedAtByFolderId[folderId] ?? 0;
-      return Date.now() - fetchedAt > COLLABORATION_STALE_MS;
-    },
-  },
 );
 
-/** getFolderCollaborations が、鮮度のため取得を見送ったときのエラーか */
-export const isConditionError = (e: unknown): boolean =>
-  typeof e === "object" &&
-  e !== null &&
-  (e as { name?: string }).name === "ConditionError";
-
-/**
- * 一覧が新鮮であることを確かめて（古ければ取得して）、その時点の最新の一覧を返す。
- * 重複チェックのように、取得の後に、最新の state を読みたいときに使う。
- * await の後は、hook で読んだ値が古くなるため、getState で読む。
- */
-export const ensureFolderCollaborations = createAsyncThunk(
-  sliceName + "/ensureFolderCollaborations",
-  async (folderId: string, { dispatch, getState }) => {
-    try {
-      await dispatch(getFolderCollaborations({ folderId })).unwrap();
-    } catch (e) {
-      if (!isConditionError(e)) throw e;
-    }
-    return (getState() as AppRootState).ss.collaborationsByFolderId[folderId];
-  },
-);
-
-// 追加・変更・削除は、成功したら、その応答の内容で、state の一覧を更新する（下の extraReducers）。
-// 変更の直後に、一覧を取り直さない理由は、COLLABORATION_STALE_MS の説明を参照。
+// 追加・変更・削除は、成功したら、保留した変更（pendingChanges）に記録する（下の extraReducers）。
+// 一覧そのもの（本物）は書き換えない。表示するときに、selector が、本物に、保留した変更を重ねる。
+// Box は、変更の直後の一覧に、その変更が、まだ反映されないことがある（結果整合）ため。
+// 保留した変更は、Box の一覧が追いついたら外し、追いつかなくても、PENDING_TTL_MS で捨てる（ssPendingChanges.ts）。
 
 export const createCollaborations = createAsyncThunk(
   sliceName + "/createCollaborations",
@@ -137,33 +96,50 @@ export const updateCollaborations = createAsyncThunk(
   },
 );
 
+/** フォルダごとの、コラボレーター一覧の取得結果と状態 */
+export type FolderCollaborationEntry = {
+  /**
+   * Box が返した一覧（本物。加工しない）。未取得なら undefined。
+   * 継承分も含む。親フォルダを別途走査せず、そのフォルダのレスポンスに含まれる inherited 情報をそのまま使う。
+   */
+  items?: GetFolderCollaborationsResponse[];
+  /** idle: まだ取得を始めていない（エントリを作っただけ） */
+  status: "idle" | "loading" | "succeeded" | "failed";
+};
+
 interface SSState {
-  // Box から返ってきた raw row を folderId ごとに保持する。
-  // 親フォルダを別途走査せず、current folder のレスポンスに含まれる inherited 情報をそのまま使う。
-  collaborationsByFolderId: Record<string, GetFolderCollaborationsResponse[]>;
-  collaborationStatusByFolderId: Record<
-    string,
-    "idle" | "loading" | "succeeded" | "failed"
-  >;
-  // 一覧の最終更新時刻（取得、または変更の応答で更新）。一覧が手元にあるフォルダにだけ持つ。
-  collaborationFetchedAtByFolderId: Record<string, number>;
+  collaborationsByFolderId: Record<string, FolderCollaborationEntry>;
+  // 自分が成功させた変更で、Box の一覧が、まだ追いついていないもの（記録した順）。
+  // 表示するとき、本物の一覧に重ねる。メモリのみ（再読み込みで消える）。
+  pendingChanges: PendingChange[];
   currentFolderByRootId: Record<string, FolderInfo | undefined>;
   folderHistoryByRootId: Record<string, string[]>;
   historyIndexByRootId: Record<string, number>;
+  // slice 共通の、読み込み中フラグと、直近のエラー（取得のたびに更新する）。
+  // フォルダごとの状態は、collaborationsByFolderId の status と error を使う。
   isLoading: boolean;
   error: SliceError;
 }
 
 const initialState: SSState = {
   collaborationsByFolderId: {},
-  collaborationStatusByFolderId: {},
-  collaborationFetchedAtByFolderId: {},
+  pendingChanges: [],
   currentFolderByRootId: {},
   folderHistoryByRootId: {},
   historyIndexByRootId: {},
   isLoading: false,
   error: initialSliceError,
 };
+
+/**
+ * そのフォルダのエントリを返す。まだ無ければ、「取得前」（一覧なし、status は idle）で作ってから返す。
+ * reducer の中で、状態や一覧を書き込むときに使う。
+ */
+const ensureFolderEntry = (
+  collaborationsByFolderId: Record<string, FolderCollaborationEntry>,
+  folderId: string,
+): FolderCollaborationEntry =>
+  (collaborationsByFolderId[folderId] ??= { items: undefined, status: "idle" });
 
 const ssSlice = createSlice({
   name: sliceName,
@@ -201,78 +177,166 @@ const ssSlice = createSlice({
       .addCase(getFolderCollaborations.pending, (state, action) => {
         state.isLoading = true;
         state.error = initialSliceError;
-        state.collaborationStatusByFolderId[action.meta.arg.folderId] =
-          "loading";
+        // 再取得中は、前の一覧（items）を残す
+        const entry = ensureFolderEntry(state.collaborationsByFolderId, action.meta.arg);
+        entry.status = "loading";
       })
       .addCase(getFolderCollaborations.fulfilled, (state, action) => {
-        if (action.payload !== null) {
-          const { folderId, data } = action.payload;
-          state.collaborationsByFolderId[folderId] = data;
-          state.collaborationStatusByFolderId[folderId] = "succeeded";
-          state.collaborationFetchedAtByFolderId[folderId] = Date.now();
-        } else {
+        state.isLoading = false;
+        const folderId = action.meta.arg;
+        const entry = ensureFolderEntry(state.collaborationsByFolderId, folderId);
+        if (action.payload === null) {
           state.error = setSliceError(
             "データの取得に失敗しました。",
             "not found payload",
           );
+          entry.status = "failed";
+          return;
         }
-        state.isLoading = false;
+        const { data, fetchedAt } = action.payload;
+        // 本物の一覧は、加工せず、そのまま保存する
+        entry.items = data;
+        entry.status = "succeeded";
+        // 保留した変更のうち、この一覧に追いついたものを外し、期限切れのものを捨てる
+        const { pendingChanges, expiredChanges } = reconcilePendingMutations({
+          pendingChanges: state.pendingChanges,
+          fetchedFolderId: folderId,
+          items: data,
+          now: fetchedAt,
+        });
+        state.pendingChanges = pendingChanges;
+        if (expiredChanges.length > 0) {
+          console.debug(
+            "[ss] 追いついたか確認できないまま、保留した変更を捨てました",
+            expiredChanges,
+          );
+        }
       })
       .addCase(getFolderCollaborations.rejected, (state, action) => {
         state.isLoading = false;
         state.error = setSliceError(rejectedMessage);
-        state.collaborationStatusByFolderId[action.meta.arg.folderId] =
-          "failed";
+        // 失敗しても、前の一覧は残す
+        const entry = ensureFolderEntry(state.collaborationsByFolderId, action.meta.arg);
+        entry.status = "failed";
       });
+    // 追加・削除・ロール変更は、成功したら、一覧を書き換えず、保留した変更（pendingChanges）に記録する。
+    // pending / rejected の isLoading と error は、slice 共通（一覧の取得と同じ）。
+    // 失敗の通知は、呼び出し側（フック）が、unwrap() で受けて、toast で行う。
+    // フォルダごとの status は、一覧の取得の結果を表すので、変更では変えない。
+
+    // createCollaborations
     builder
+      .addCase(createCollaborations.pending, (state) => {
+        state.isLoading = true;
+        state.error = initialSliceError;
+      })
       .addCase(createCollaborations.fulfilled, (state, action) => {
+        state.isLoading = false;
         const { folderId } = action.meta.arg;
-        const rows = state.collaborationsByFolderId[folderId];
         const created = action.payload;
-        // 一覧が未取得なら、足さない（一部だけの一覧を、全部のように見せないため）
-        if (!rows || !created?.id) return;
-        state.collaborationsByFolderId[folderId] = [
-          ...rows.filter((row) => row.id !== created.id),
-          created,
-        ];
-        state.collaborationFetchedAtByFolderId[folderId] = Date.now();
+        // ID が無いと、追いついたかを判定できないので、記録しない
+        if (!created?.id) return;
+        const at = Date.now();
+        state.pendingChanges.push({
+          id: `create:${created.id}:${at}`,
+          at,
+          type: "create",
+          folderId,
+          row: created,
+        });
+      })
+      .addCase(createCollaborations.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = setSliceError(
+          typeof action.payload === "string"
+            ? action.payload
+            : rejectedMessage,
+        );
+      });
+
+    // deleteCollaborations
+    builder
+      .addCase(deleteCollaborations.pending, (state) => {
+        state.isLoading = true;
+        state.error = initialSliceError;
       })
       .addCase(deleteCollaborations.fulfilled, (state, action) => {
+        state.isLoading = false;
+        // 削除の応答は、行を返さないので、対象の行が、どのフォルダの設定かを、保持している一覧から探す。
         const { collaborationId } = action.meta.arg;
-        // 継承された行は、配下のフォルダの一覧にも入っているので、保持している全フォルダの一覧から外す
-        for (const [folderId, rows] of Object.entries(
+
+        // ① 本物の一覧にあれば、その行の item.id が、設定を行ったフォルダ（継承元）。
+        //    継承行は item が親を指すので、子フォルダの画面から削除する場合も、親になる。
+        let folderId: string | undefined;
+        for (const [fetchedFolderId, entry] of Object.entries(
           state.collaborationsByFolderId,
         )) {
-          if (rows.some((row) => row.id === collaborationId)) {
-            state.collaborationsByFolderId[folderId] = rows.filter(
-              (row) => row.id !== collaborationId,
-            );
-            state.collaborationFetchedAtByFolderId[folderId] = Date.now();
+          const row = entry.items?.find((r) => r.id === collaborationId);
+          if (row) {
+            folderId = row.item?.id ?? fetchedFolderId;
+            break;
           }
         }
+        const hasAppeared = folderId !== undefined;
+
+        // ② 本物の一覧に無ければ、追加した直後で、まだ出ていない行。保留した追加のメモの folderId が継承元。
+        if (folderId === undefined) {
+          folderId = state.pendingChanges.find(
+            (m) => m.type === "create" && m.row.id === collaborationId,
+          )?.folderId;
+        }
+
+        // どちらでもなければ、継承元が分からず、追いついたかを判定できないので、記録しない
+        if (folderId === undefined) return;
+
+        const at = Date.now();
+        state.pendingChanges.push({
+          id: `delete:${collaborationId}:${at}`,
+          at,
+          type: "delete",
+          folderId,
+          collaborationId,
+          hasAppeared,
+        });
+      })
+      .addCase(deleteCollaborations.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = setSliceError(
+          typeof action.payload === "string"
+            ? action.payload
+            : rejectedMessage,
+        );
+      });
+
+    // updateCollaborations
+    builder
+      .addCase(updateCollaborations.pending, (state) => {
+        state.isLoading = true;
+        state.error = initialSliceError;
       })
       .addCase(updateCollaborations.fulfilled, (state, action) => {
-        const { collaborationId, params } = action.meta.arg;
+        state.isLoading = false;
+        // 応答は、更新後の行（追加と同じ）。対象が無いなど、応答が空のときは、記録しない
         const updated = action.payload;
-        const role = updated?.role ?? params.role;
-        const canViewPath =
-          updated?.can_view_path ?? params.can_view_path ?? params.canViewPath;
-        // 継承された行は、配下のフォルダの一覧にも入っているので、保持している全フォルダの一覧で書き換える
-        // 更新時刻は、その行を含む一覧（＝手元にある一覧）だけに付ける
-        for (const [folderId, rows] of Object.entries(
-          state.collaborationsByFolderId,
-        )) {
-          let touched = false;
-          for (const row of rows) {
-            if (row.id !== collaborationId) continue;
-            if (role) row.role = role;
-            if (canViewPath !== undefined) row.can_view_path = canViewPath;
-            touched = true;
-          }
-          if (touched) {
-            state.collaborationFetchedAtByFolderId[folderId] = Date.now();
-          }
-        }
+        const folderId = updated?.item?.id;
+        if (!updated?.id || !folderId) return;
+        const at = Date.now();
+        state.pendingChanges.push({
+          id: `update:${updated.id}:${at}`,
+          at,
+          type: "update",
+          folderId,
+          collaborationId: updated.id,
+          role: updated.role,
+        });
+      })
+      .addCase(updateCollaborations.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = setSliceError(
+          typeof action.payload === "string"
+            ? action.payload
+            : rejectedMessage,
+        );
       });
   },
 });
@@ -284,12 +348,27 @@ const ssRootSelector = (state: AppRootState) => state.ss;
 export const ssSelector = {
   isLoadingSelector: () =>
     createSelector(ssRootSelector, (state) => state.isLoading),
-  collaborationsByFolderIdSelector: () =>
-    createSelector(ssRootSelector, (state) => state.collaborationsByFolderId),
+  /**
+   * 表示用の一覧（本物の一覧に、保留した変更を重ねたもの）。一覧が未取得なら undefined。
+   * 重い再計算を避けるため、呼び出し側は、useMemo で、selector を使い回す（ancestorIds も、同じ配列を渡す）。
+   */
+  collaborationRowsSelector: (folderId: string, ancestorIds: string[]) =>
+    createSelector(
+      [
+        (state: AppRootState) =>
+          state.ss.collaborationsByFolderId[folderId]?.items,
+        (state: AppRootState) => state.ss.pendingChanges,
+      ],
+      (fetched, pendingChanges) =>
+        fetched
+          ? applyPendingChanges(folderId, ancestorIds, fetched, pendingChanges)
+          : undefined,
+    ),
   collaborationStatusSelector: (folderId: string) =>
     createSelector(
       ssRootSelector,
-      (state) => state.collaborationStatusByFolderId[folderId] ?? "idle",
+      // エントリが無い（まだ取得していない）フォルダも "idle"
+      (state) => state.collaborationsByFolderId[folderId]?.status ?? "idle",
     ),
   currentFolderSelector: (rootFolderId: string) =>
     createSelector(

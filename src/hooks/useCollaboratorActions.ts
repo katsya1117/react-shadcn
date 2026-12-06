@@ -14,7 +14,6 @@ import { autoCompleteSelector } from "@/redux/slices/autoCompleteSlice";
 import {
   createCollaborations,
   deleteCollaborations,
-  ensureFolderCollaborations,
   getFolderCollaborations,
   updateCollaborations,
 } from "@/redux/slices/ssSlice";
@@ -27,6 +26,11 @@ import {
 type UseCollaboratorActionsOptions = {
   /** 操作の対象フォルダ ID（いま開いているフォルダ） */
   currentFolderId: string;
+  /**
+   * 現在のフォルダの表示用の一覧（保留した変更を重ねたもの）。追加時の重複チェックに使う。
+   * 未取得（undefined）のときは、重複チェックを行わない（サーバーが、最終的に重複を拒否する）。
+   */
+  currentRows: GetFolderCollaborationsResponse[] | undefined;
 };
 
 /** 変更 1 件の流れ（API → 通知）を表す設定。 */
@@ -53,12 +57,14 @@ const failureMessage = (action: string, reason: unknown) =>
  * コラボレーターの追加・削除・ロール更新と、追加フォームの状態を扱うフック。
  *
  * 3 つの操作は、どれも「API を 1 回呼ぶ → 通知する」という同じ流れ（runMutation）。
- * 一覧の更新は、ここでは行わない。thunk が成功したときに、その応答の内容で、ssSlice が一覧を更新する。
- * 変更の直後に、一覧を取り直さないのは、Box が、変更の直後は、古い一覧を返すことがあり、
- * 更新した内容を、古い一覧で、上書きしてしまうため。
+ * 一覧の更新は、ここでは行わない。thunk が成功したときに、ssSlice が「保留した変更」に記録し、
+ * 表示するとき（selector）に、Box が返した一覧へ重ねる。
+ * 変更の直後に、一覧を取り直さないのは、Box が、変更の直後は、古い一覧を返すことがあるため。
+ * 失敗したときは、画面の一覧が、実態とずれている可能性があるので、取り直す。
  */
 export const useCollaboratorActions = ({
   currentFolderId,
+  currentRows,
 }: UseCollaboratorActionsOptions) => {
   const dispatch = useAppDispatch();
   const groups = useSelector(autoCompleteSelector.groupsSelector());
@@ -100,10 +106,10 @@ export const useCollaboratorActions = ({
     }
   }, []);
 
-  /** 鮮度に関係なく、いまのフォルダの一覧を取り直す。結果を待たない（失敗は、一覧の状態に出る）。 */
+  /** いまのフォルダの一覧を取り直す。結果を待たない（失敗は、一覧の状態に出る）。 */
   const refreshList = useCallback(() => {
     void dispatch(
-      getFolderCollaborations({ folderId: currentFolderId, force: true }),
+      getFolderCollaborations(currentFolderId),
     );
   }, [currentFolderId, dispatch]);
 
@@ -115,7 +121,7 @@ export const useCollaboratorActions = ({
       } catch (error) {
         toast.error(spec.errorMessage(error));
         // 失敗は、画面の一覧が実態とずれているサイン（他の管理者の変更を、まだ取得していないなど）。
-        // 鮮度に関係なく取り直して、画面を実態に合わせる。
+        // 取り直して、画面を実態に合わせる。
         refreshList();
         return;
       }
@@ -136,23 +142,13 @@ export const useCollaboratorActions = ({
     );
 
     await runWithLoading(async () => {
-      // 重複チェックには、新しい一覧が必要。最近取得した一覧なら、そのまま使い、古ければ取得する。
-      // 閾値の間に、他の管理者が追加した人は検出できないが、その場合は Box が重複で失敗し、
+      // 重複チェックは、画面に出ている一覧（保留した変更を重ねたもの）で行い、通信はしない。
+      // 他の管理者が、直前に追加した人は、検出できないことがあるが、サーバーが重複を拒否し、
       // runMutation が一覧を取り直すので、画面は実態に合う。
-      let existingRows: GetFolderCollaborationsResponse[] | undefined;
-      try {
-        existingRows = await dispatch(
-          ensureFolderCollaborations(currentFolderId),
-        ).unwrap();
-      } catch {
-        toast.error("コラボレーター一覧の取得に失敗しました");
-        return;
-      }
-
       if (
-        existingRows &&
+        currentRows &&
         findDuplicateCollaboration(
-          existingRows,
+          currentRows,
           selectedCollaborator.value,
           accessibleByType,
         )
@@ -181,6 +177,7 @@ export const useCollaboratorActions = ({
     });
   }, [
     currentFolderId,
+    currentRows,
     dispatch,
     groups,
     resetForm,
