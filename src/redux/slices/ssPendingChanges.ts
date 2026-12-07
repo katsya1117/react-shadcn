@@ -210,35 +210,34 @@ export const reconcilePendingMutations = ({
  * 本物の一覧に、メモを、記録した順に重ねて、表示用の一覧を作る。
  * 画面に出す直前（ssSlice の collaborationRowsSelector）で呼ばれる。state には保存しない。
  *
+ * 渡すメモ（relevantMutations）は、表示するフォルダに関係するものだけに、呼び出し側（selector）が、絞っておく。
+ * 「関係する」とは、メモの folderId（設定を行ったフォルダ）が、表示するフォルダ自身か、その祖先であること。
+ * その行が、表示するフォルダの一覧に出るのは、設定元が、そのフォルダ自身か祖先のときだけだから。
+ *
  * メモの種類ごとの重ね方:
  *   削除       該当 ID の行を外す。
- *              継承行は、子孫の一覧にも、親と同じ ID で入っているので、どのフォルダの一覧にも効く。
- *   ロール変更 該当 ID の行のロールを、変更後に書き換える（同上）。
- *   追加       追加先のフォルダ、またはその子孫の一覧に、その行が無ければ足す。
- *              （子孫には、継承行として出す。Box がまだ古くて、子フォルダの一覧に、追加した行が無い間の補正）
+ *   ロール変更 該当 ID の行のロールを、変更後に書き換える。
+ *   追加       その行が、まだ一覧に無ければ足す。
+ *              （子孫のフォルダでは、継承行として出す。Box がまだ古くて、子フォルダの一覧に、追加した行が無い間の補正）
  *
  * 記録した順に重ねるので、「追加 → すぐ削除」なら、足してから外れて、画面に出ない。
  * 同じ ID の行は、2 回足さない（Box が追いついて、本物の一覧に、同じ行が出ても、重複しない）。
  *
- * 元の配列（fetched）は、書き換えない。メモが無ければ、fetched を、そのまま返す。
+ * 元の配列（items）は、書き換えない。メモが無ければ、items を、そのまま返す。
  *
- * @param folderId 表示するフォルダの ID
- * @param ancestorIds そのフォルダの祖先の ID（追加を、子孫のフォルダに出すか、決めるために使う）
- * @param fetched そのフォルダの、本物の一覧（Box が返した、そのままの行）
- * @param pendingChanges メモ（記録した順）
+ * @param items そのフォルダの、本物の一覧（Box が返した、そのままの行）
+ * @param relevantMutations そのフォルダに関係するメモ（記録した順）
  */
 export const applyPendingChanges = (
-  folderId: string,
-  ancestorIds: string[],
-  fetched: GetFolderCollaborationsResponse[],
-  pendingChanges: PendingChange[],
+  items: GetFolderCollaborationsResponse[],
+  relevantMutations: PendingChange[],
 ): GetFolderCollaborationsResponse[] => {
   // メモが無ければ、補正は要らない
-  if (pendingChanges.length === 0) return fetched;
+  if (relevantMutations.length === 0) return items;
 
-  // rows に、メモを 1 件ずつ適用していく（fetched は、書き換えず、新しい配列を作る）
-  let rows = fetched;
-  for (const mutation of pendingChanges) {
+  // rows に、メモを 1 件ずつ適用していく（items は、書き換えず、新しい配列を作る）
+  let rows = items;
+  for (const mutation of relevantMutations) {
     switch (mutation.type) {
       case "delete":
         // 削除したはずの行が、Box の古い一覧に残っていても、ここで外す
@@ -255,19 +254,33 @@ export const applyPendingChanges = (
         break;
 
       case "create":
-        // 次の 2 つを、両方満たすときだけ、行を足す。
-        //   (a) 表示しているフォルダが、追加先のフォルダ自身か、その子孫である
-        //       （子孫かどうかは、表示しているフォルダの祖先に、追加先が含まれるかで見る）
-        //   (b) その ID の行が、まだ一覧に無い（Box が追いついて、すでに出ていれば、足さない）
-        if (
-          (mutation.folderId === folderId ||
-            ancestorIds.includes(mutation.folderId)) &&
-          !rows.some((row) => row.id === mutation.row.id)
-        ) {
+        // その ID の行が、まだ一覧に無いときだけ足す（Box が追いついて、すでに出ていれば、足さない）
+        if (!rows.some((row) => row.id === mutation.row.id)) {
           rows = [...rows, mutation.row];
         }
         break;
     }
   }
   return rows;
+};
+
+/**
+ * フォルダの祖先の ID を返す（自分自身は含まない）。
+ * 表示するフォルダに関係する、保留した変更を絞るために、selector（collaborationRowsSelector）が使う。
+ * （保留した変更の設定元が、表示するフォルダ自身か、その祖先なら、関係する）
+ *
+ * 祖先の情報は、Box の path_collection（フォルダに入ったときに、Explorer が知らせる）から作る。
+ * 領域のルートは、領域内のすべてのフォルダの祖先なので、path_collection に無くても、必ず含める。
+ * （初めて画面に入った直後など、path_collection が、まだ届いていない間も、ルートの子孫には、効かせられる）
+ */
+export const getAncestorIds = (
+  folder: { id: string; pathCollection?: { entries: { id: string }[] } },
+  rootFolderId: string,
+): string[] => {
+  const ids = new Set<string>(
+    (folder.pathCollection?.entries ?? []).map((entry) => entry.id),
+  );
+  ids.add(rootFolderId);
+  ids.delete(folder.id);
+  return [...ids];
 };

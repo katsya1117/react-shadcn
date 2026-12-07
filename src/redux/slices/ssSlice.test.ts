@@ -332,7 +332,38 @@ describe("ssSelector デフォルト値", () => {
   });
 
   it("collaborationRowsSelector: 一覧が未取得なら undefined", () => {
-    expect(ssSelector.collaborationRowsSelector("f1", [])(emptyState)).toBeUndefined();
+    expect(ssSelector.collaborationRowsSelector("f1")(emptyState)).toBeUndefined();
+  });
+});
+
+describe("currentCenter（いま操作している領域）", () => {
+  const center = { rootFolderId: "root", rootFolderName: "qms", label: "QMS事務局" };
+
+  it("最初は、未設定", () => {
+    const state = ssSliceReducer(undefined, { type: "@@INIT" });
+    expect(state.currentCenter).toBeUndefined();
+    expect(ssSelector.currentCenterSelector()({ ss: state } as any)).toBeUndefined();
+  });
+
+  it("setCurrentCenter: ルートフォルダ ID、名前、ラベルを保存する。selector で読める", () => {
+    const state = ssSliceReducer(undefined, ssActions.setCurrentCenter(center));
+    expect(state.currentCenter).toEqual(center);
+    expect(ssSelector.currentCenterSelector()({ ss: state } as any)).toEqual(center);
+  });
+
+  it("setCurrentCenter: 別の領域に入ったら、上書きする", () => {
+    let state = ssSliceReducer(undefined, ssActions.setCurrentCenter(center));
+    state = ssSliceReducer(
+      state,
+      ssActions.setCurrentCenter({ rootFolderId: "root2", rootFolderName: "ems", label: "EMS事務局" }),
+    );
+    expect(state.currentCenter?.rootFolderId).toBe("root2");
+  });
+
+  it("clearCurrentCenter: 未設定に戻す", () => {
+    let state = ssSliceReducer(undefined, ssActions.setCurrentCenter(center));
+    state = ssSliceReducer(state, ssActions.clearCurrentCenter());
+    expect(state.currentCenter).toBeUndefined();
   });
 });
 
@@ -352,6 +383,10 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
    */
   const makeStore = () => {
     const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    // 領域に入った（SS 画面の入口が保存する）
+    store.dispatch(
+      ssActions.setCurrentCenter({ rootFolderId: "root", rootFolderName: "root", label: "ルート" }),
+    );
     store.dispatch(
       getFolderCollaborations.fulfilled(
         { folderId: "f1", data: [row("c1"), row("c-inherited")], fetchedAt: Date.now() },
@@ -371,8 +406,23 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
   type TestStore = ReturnType<typeof makeStore>;
   const rawOf = (store: TestStore, folderId: string) =>
     store.getState().ss.collaborationsByFolderId[folderId]?.items;
-  const viewOf = (store: TestStore, folderId: string, ancestorIds: string[] = []) =>
-    ssSelector.collaborationRowsSelector(folderId, ancestorIds)(store.getState() as never);
+  /**
+   * 画面に出る一覧。folderId のフォルダを開いた状態（現在のフォルダを、祖先 ancestorIds つきで保存）で、
+   * selector を読む（実際の画面と同じ順。祖先は、selector が、現在のフォルダから作る）。
+   */
+  const viewOf = (store: TestStore, folderId: string, ancestorIds: string[] = []) => {
+    store.dispatch(
+      ssActions.setCurrentFolder({
+        rootFolderId: "root",
+        folder: {
+          id: folderId,
+          name: folderId,
+          pathCollection: { entries: ancestorIds.map((id) => ({ id, name: id })) },
+        },
+      }),
+    );
+    return ssSelector.collaborationRowsSelector(folderId)(store.getState() as never);
+  };
   const pendingOf = (store: TestStore) => store.getState().ss.pendingChanges;
 
   afterEach(() => {
@@ -449,7 +499,7 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
       ]);
       expect(rawOf(store, "f1").map((r) => r.id)).toEqual(["c1", "c-inherited"]);
       expect(viewOf(store, "f1")?.map((r) => r.id)).toEqual(["c1"]);
-      expect(viewOf(store, "f2")?.map((r) => r.id)).toEqual([]);
+      expect(viewOf(store, "f2", ["f1"])?.map((r) => r.id)).toEqual([]);
     });
 
     it("継承元の一覧が未取得でも、子フォルダの行から、継承元と hasAppeared=true を判定できる", async () => {
@@ -513,7 +563,7 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
       ]);
       expect(rawOf(store, "f1").find((r) => r.id === "c-inherited")?.role).toBe("viewer");
       expect(viewOf(store, "f1")?.find((r) => r.id === "c-inherited")?.role).toBe("editor");
-      expect(viewOf(store, "f2")?.find((r) => r.id === "c-inherited")?.role).toBe("editor");
+      expect(viewOf(store, "f2", ["f1"])?.find((r) => r.id === "c-inherited")?.role).toBe("editor");
     });
 
     it("応答が空（対象が無いなど）のときは、記録しない", async () => {
@@ -635,5 +685,88 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
         jest.useRealTimers();
       }
     });
+  });
+});
+
+describe("表示用の一覧の selector: 祖先の ID と、関係する保留した変更の絞り込み", () => {
+  const row = (id: string, originId: string) =>
+    ({
+      id,
+      role: "viewer",
+      can_view_path: true,
+      accessible_by: { id: `u-${id}`, name: `User ${id}`, type: "user" },
+      item: { id: originId, type: "folder", name: originId },
+    }) as never;
+
+  /** 子 f2 の一覧（c2 は f2 自身の行）を取得済み。f1 で追加した行（c-new）の、保留した追加が 1 件ある */
+  const makeStore = ({ withCenter }: { withCenter: boolean }) => {
+    const store = configureStore({ reducer: { ss: ssSliceReducer } });
+    if (withCenter) {
+      store.dispatch(
+        ssActions.setCurrentCenter({ rootFolderId: "root", rootFolderName: "root", label: "ルート" }),
+      );
+    }
+    store.dispatch(
+      getFolderCollaborations.fulfilled(
+        { folderId: "f2", data: [row("c2", "f2")], fetchedAt: Date.now() },
+        "r",
+        "f2",
+      ),
+    );
+    store.dispatch(
+      createCollaborations.fulfilled(row("c-new", "f1"), "r", {
+        folderId: "f1",
+        role: "viewer",
+      } as never),
+    );
+    return store;
+  };
+  const openFolder = (store: ReturnType<typeof makeStore>, id: string, ancestorIds: string[]) =>
+    store.dispatch(
+      ssActions.setCurrentFolder({
+        rootFolderId: "root",
+        folder: {
+          id,
+          name: id,
+          pathCollection: { entries: ancestorIds.map((a) => ({ id: a, name: a })) },
+        },
+      }),
+    );
+  const view = (store: ReturnType<typeof makeStore>, folderId: string) =>
+    ssSelector
+      .collaborationRowsSelector(folderId)(store.getState() as never)
+      ?.map((r) => r.id);
+
+  it("[I-04] 現在のフォルダの祖先に、追加先がある（親で追加した）なら、子の一覧に、追加した行が出る", () => {
+    const store = makeStore({ withCenter: true });
+    openFolder(store, "f2", ["f1"]);
+    expect(view(store, "f2")).toEqual(["c2", "c-new"]);
+  });
+
+  it("[I-05] 領域（currentCenter）が未設定なら、祖先を知らないので、親で追加した行は、子の一覧に出ない", () => {
+    const store = makeStore({ withCenter: false });
+    openFolder(store, "f2", ["f1"]);
+    expect(view(store, "f2")).toEqual(["c2"]);
+  });
+
+  it("[I-06] 現在のフォルダが、表示するフォルダと違うとき（切り替わりの途中）は、領域のルートだけが祖先になる", () => {
+    const store = makeStore({ withCenter: true });
+    // 現在のフォルダは f3（祖先に f1 がある）。表示するのは f2
+    openFolder(store, "f3", ["f1"]);
+    expect(view(store, "f2")).toEqual(["c2"]);
+  });
+
+  it("[I-07] 設定元が、表示するフォルダ自身でも、祖先でもない（兄弟など）、保留した変更は、重ねない", () => {
+    const store = makeStore({ withCenter: true });
+    // 兄弟フォルダ f3 で追加した行（c-sib）。f2 の祖先は f1 なので、関係しない
+    store.dispatch(
+      createCollaborations.fulfilled(row("c-sib", "f3"), "r", {
+        folderId: "f3",
+        role: "viewer",
+      } as never),
+    );
+    openFolder(store, "f2", ["f1"]);
+    // 関係する c-new（f1 で追加）は出て、関係しない c-sib は出ない
+    expect(view(store, "f2")).toEqual(["c2", "c-new"]);
   });
 });

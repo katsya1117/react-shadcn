@@ -43,11 +43,12 @@ SS 画面のコラボレーター一覧について、「いつ Box から取得
 | --- | --- | --- |
 | `collaborationsByFolderId` | `ssSlice.ts` の state | フォルダごとの `FolderCollaborationEntry`（`items`: **本物**。Box が返した一覧を、そのまま保存。`status`: そのフォルダの取得状態） |
 | `pendingChanges` | `ssSlice.ts` の state | **メモ**。追加・削除・ロール変更の、成功したものを、記録した順に持つ |
-| `collaborationRowsSelector(フォルダID, 祖先ID[])` | `ssSlice.ts` | **表示用の一覧**。本物に、メモを重ねて返す。保存しない（毎回計算） |
+| `collaborationRowsSelector(フォルダID)` | `ssSlice.ts` | **表示用の一覧**。本物に、メモを重ねて返す。保存しない（毎回計算）。祖先の ID の収集も、この中で行う |
+| `currentCenter` | `ssSlice.ts` の state | いま操作している領域（ルートフォルダ ID、名前、ラベル）。祖先を作るときの、ルートフォルダ ID の出どころ |
 | `applyPendingChanges` | `ssPendingChanges.ts` | 上の重ね合わせの純粋関数 |
 | `evaluateMutationConvergence` | `ssPendingChanges.ts` | 1 件のメモが、取得した一覧に追いつかれたかの判定 |
 | `reconcilePendingMutations` | `ssPendingChanges.ts` | 取得のたびに、メモを整理する（追いついたものを外し、期限切れを捨てる） |
-| `getAncestorIds` | `ssHelpers.ts` | 現在フォルダの祖先の ID（`pathCollection` と領域のルート）を作る |
+| `getAncestorIds` | `ssPendingChanges.ts` | フォルダの祖先の ID（`pathCollection` と領域のルート）を作る。selector から呼ぶ |
 
 ### 2.3 メモの内容
 
@@ -63,17 +64,19 @@ type PendingChange = { id: string; at: number } & (
 
 ### 2.4 表示への重ね方（`applyPendingChanges`）
 
-メモを、記録した順に適用する。
+`collaborationRowsSelector` が、次の順で、表示用の一覧を作る。
+
+1. **`relevantFolderIds`**: 表示するフォルダ自身と、その祖先の ID。祖先は、`currentCenter` のルートフォルダ ID と、領域の現在のフォルダの `pathCollection` から、selector が自分で作る。
+2. **`relevantMutations`**: 保留した変更のうち、設定元（`folderId`）が `relevantFolderIds` に含まれるもの。ある行が、表示するフォルダの一覧に出るのは、設定元が、そのフォルダ自身か祖先のときだけなので、それ以外の変更は、この一覧に関係しない。
+3. **`applyPendingChanges(items, relevantMutations)`**: 本物の一覧に、`relevantMutations` を、記録した順に重ねる。
 
 | 種類 | 重ね方 |
 | --- | --- |
-| 削除 | **全フォルダ**の一覧から、該当 ID の行を外す |
-| ロール変更 | **全フォルダ**の一覧の、該当 ID の行のロールを書き換える |
-| 追加 | 追加先のフォルダ、またはその**子孫**の一覧に、行が無ければ足す |
+| 削除 | 該当 ID の行を外す |
+| ロール変更 | 該当 ID の行のロールを書き換える |
+| 追加 | 行が無ければ足す（子孫のフォルダでは、継承行として出る） |
 
-継承の行は、配下のフォルダの一覧にも、**親と同じ ID** で入る（本番で確認済みの前提）。そのため、削除とロール変更は、ID だけで、子フォルダにも効く。初めて開く子フォルダで、取得した古い一覧にも、重なる（1.3 の 2）。
-
-追加は、子孫の一覧に行を足す必要があるので、画面が、現在フォルダの祖先の ID を、selector に渡す。追加した行は、`item` が追加先のフォルダを指すので、既存の判定で、継承行として表示される。
+継承の行は、配下のフォルダの一覧にも、**親と同じ ID** で入る（本番で確認済みの前提）。そのため、親で行った変更は、子フォルダの一覧にも、ID で効く。初めて開く子フォルダで、取得した古い一覧にも、重なる（1.3 の 2）。追加した行は、`item` が追加先のフォルダを指すので、既存の判定で、継承行として表示される。
 
 記録した順に重ねるので、「追加 → すぐ削除」では、足してから外れ、画面に出ない。
 
@@ -209,10 +212,10 @@ type PendingChange = { id: string; at: number } & (
 
 | ファイル | 内容 |
 | --- | --- |
-| `src/redux/slices/ssPendingChanges.ts` | 型、`PENDING_TTL_MS`、判定、整理、重ね合わせの純粋関数 |
+| `src/redux/slices/ssPendingChanges.ts` | 型、`PENDING_TTL_MS`、判定、整理、重ね合わせ、祖先 ID の純粋関数 |
 | `src/redux/slices/ssSlice.ts` | `pendingChanges` の state、記録（reducer）、整理（取得の成功時）、`collaborationRowsSelector` |
 | `src/pages/SS.tsx` | 表示用の一覧の取得、祖先 ID の作成、フォルダ表示時の取得 |
-| `src/pages/ssHelpers.ts` | `getAncestorIds`、`findDuplicateCollaboration` |
+| `src/pages/ssHelpers.ts` | `findDuplicateCollaboration` |
 | `src/hooks/useCollaboratorActions.ts` | 重複チェック（画面の一覧）、失敗時の取り直し（`refreshList`） |
 | `src/redux/slices/ssPendingChanges.test.ts` | 判定、整理、重ね合わせのテスト |
 | `src/redux/slices/ssSlice.test.ts` | 記録、取得との関係、期限切れのテスト |

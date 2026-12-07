@@ -24,11 +24,11 @@ import { configureStore } from "@reduxjs/toolkit";
 
 import { BoxApi } from "@/api";
 import type { GetFolderCollaborationsResponse } from "@/api";
-import { getAncestorIds } from "@/pages/ssHelpers";
 import {
   createCollaborations,
   deleteCollaborations,
   getFolderCollaborations,
+  ssActions,
   ssSelector,
   ssSliceReducer,
   updateCollaborations,
@@ -285,13 +285,39 @@ export class 画面操作 {
     private readonly 領域のルート: string,
   ) {
     this.現在のフォルダ = 領域のルート;
+    // 画面に入ったときに、いま操作する領域を、Redux に保存する（SS 画面の入口と同じ）
+    this.store.dispatch(
+      ssActions.setCurrentCenter({
+        rootFolderId: 領域のルート,
+        rootFolderName: 領域のルート,
+        label: `${領域のルート}センター`,
+      }),
+    );
   }
 
   // ----- 操作 -----
 
-  /** フォルダを開く（Box から、そのフォルダの一覧を取得する） */
+  /**
+   * フォルダを開く。
+   * 実際の画面と同じ順に、(1) 現在のフォルダを、祖先の情報（path_collection）つきで、Redux に保存し、
+   * (2) Box から、そのフォルダの一覧を取得する。
+   */
   async フォルダを開く(folderId: string) {
     this.現在のフォルダ = folderId;
+    this.store.dispatch(
+      ssActions.setCurrentFolder({
+        rootFolderId: this.領域のルート,
+        folder: {
+          id: folderId,
+          name: folderId,
+          pathCollection: {
+            entries: this.box
+              .祖先(folderId)
+              .map((id) => ({ id, name: id })),
+          },
+        },
+      }),
+    );
     return this.store.dispatch(getFolderCollaborations(folderId));
   }
 
@@ -335,19 +361,9 @@ export class 画面操作 {
 
   /** いま、画面に出ている一覧（本物の一覧に、保留した変更を重ねたもの）。未取得なら undefined */
   private 表示用の行() {
-    const 祖先 = getAncestorIds(
-      {
-        id: this.現在のフォルダ,
-        pathCollection: {
-          entries: this.box.祖先(this.現在のフォルダ).map((id) => ({ id })),
-        },
-      },
-      this.領域のルート,
+    return ssSelector.collaborationRowsSelector(this.現在のフォルダ)(
+      this.store.getState() as never,
     );
-    return ssSelector.collaborationRowsSelector(
-      this.現在のフォルダ,
-      祖先,
-    )(this.store.getState() as never);
   }
 
   一覧() {

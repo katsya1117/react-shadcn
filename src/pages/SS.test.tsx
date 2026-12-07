@@ -274,6 +274,66 @@ describe("SS: 管理者のゲート", () => {
   });
 });
 
+// ===== SS: 領域（currentCenter）の保存 =====
+
+describe("SS: 領域（currentCenter）の保存", () => {
+  const mockGate = (status: "checking" | "allowed" | "denied") =>
+    (useAreaAdminGate as any).mockReturnValue(status);
+
+  afterEach(() => {
+    mockGate("allowed");
+  });
+
+  it("[H-04] 管理者と確認できたら、領域のルートフォルダ ID・名前・ラベルを保存して、SSContent を描画する", async () => {
+    const { store } = makeStore();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
+    });
+    expect((store.getState() as any).ss.currentCenter).toEqual({
+      rootFolderId: VALID_ROOT_FOLDER_ID,
+      rootFolderName: "qms",
+      label: "QMS事務局",
+    });
+  });
+
+  it("[H-05] 別の領域が保存されていても、その領域に入ったら、入った領域の情報で上書きしてから、SSContent を描画する", async () => {
+    const { store } = makeStore({
+      currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
+    } as any);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
+    });
+    expect((store.getState() as any).ss.currentCenter.rootFolderId).toBe(VALID_ROOT_FOLDER_ID);
+    // 古い領域の情報で、SSContent（フォルダの復元など）を動かさない
+    const calls = (useFolderNavigation as any).mock.calls as Array<[{ rootFolderId: string }]>;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(([arg]) => arg.rootFolderId === VALID_ROOT_FOLDER_ID)).toBe(true);
+  });
+
+  it("[H-06] 確認中は、領域を保存しない", () => {
+    mockGate("checking");
+    const { store } = makeStore();
+    expect((store.getState() as any).ss.currentCenter).toBeUndefined();
+  });
+
+  it("[H-07] 管理者でないときは、保存してあった領域を破棄する", async () => {
+    mockGate("denied");
+    const { store } = makeStore({
+      currentCenter: {
+        rootFolderId: VALID_ROOT_FOLDER_ID,
+        rootFolderName: "qms",
+        label: "QMS事務局",
+      },
+    } as any);
+
+    await waitFor(() => {
+      expect((store.getState() as any).ss.currentCenter).toBeUndefined();
+    });
+  });
+});
+
 // ===== SSContent =====
 
 describe("SSContent", () => {

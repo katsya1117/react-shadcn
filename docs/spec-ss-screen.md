@@ -122,6 +122,7 @@ SS（ルート検証。無効な ID は ShareArea へ。管理者の確認 `useA
 
 | 項目 | 型 | 内容 |
 | --- | --- | --- |
+| `currentCenter` | `{ rootFolderId, rootFolderName, label } \| undefined` | いま操作している領域（センター）。ルートフォルダの ID、名前、対応するセンターの表示名（ラベル）。管理者と確認できたとき、SS 画面が `SHARE_AREAS` から引いて保存する。保存が終わってから、`SSContent` を描画する。表示用の一覧の selector が、祖先の ID を作るときに、ルートフォルダの ID を、ここから読む |
 | `collaborationsByFolderId` | `Record<フォルダID, FolderCollaborationEntry>` | フォルダごとの、一覧の取得結果と状態。エントリは、取得を始めたときに作られる（無ければ、未取得） |
 | `pendingChanges` | `PendingChange[]` | 自分が成功させた追加・削除・ロール変更で、Box の一覧が、まだ追いついていないもの（記録した順）。表示のとき、本物の一覧に重ねる。メモリのみ（7.4） |
 | `currentFolderByRootId` | `Record<ルートID, FolderInfo>` | 領域（ルート）ごとの、離脱時の現在フォルダ。復元に使う |
@@ -159,7 +160,7 @@ SS（ルート検証。無効な ID は ShareArea へ。管理者の確認 `useA
 
 | 名称 | 内容 |
 | --- | --- |
-| `collaborationRowsSelector(フォルダID, 祖先ID[])` | **表示用の一覧**。本物の一覧に、`pendingChanges` を、記録した順に重ねて返す。一覧が未取得なら `undefined`。画面は、これを読む。呼び出し側は、`useMemo` で使い回す |
+| `collaborationRowsSelector(フォルダID)` | **表示用の一覧**。本物の一覧に、`pendingChanges` を、記録した順に重ねて返す。一覧が未取得なら `undefined`。祖先の ID を集める処理は、この selector の中に閉じ込める（`currentCenter` と、領域の現在のフォルダの `pathCollection` から作る）。画面は、これを読む。呼び出し側は、`useMemo` で使い回す |
 
 ### 5.2 他スライスから参照するもの
 
@@ -322,7 +323,7 @@ flowchart TD
 | 削除 | 継承元のフォルダ ID、行の ID、`hasAppeared` | **全フォルダ**の一覧から、同じ ID の行を外す |
 
 - 継承元のフォルダ ID は、行の `item.id`（その設定を行ったフォルダ）。追加とロール変更は、応答の行から取り、削除は、応答が行を返さないので、保持している一覧から、その行を探す。継承の行は、配下のフォルダの一覧にも、同じ ID で入るので、ID だけで、どのフォルダにも効く。
-- 追加を子孫に出すため、画面は、現在フォルダの祖先の ID（`pathCollection` と領域のルート。`getAncestorIds`）を、selector に渡す。
+- 追加を子孫に出すため、`collaborationRowsSelector` が、表示するフォルダの祖先の ID（`pathCollection` と領域のルート。`getAncestorIds`）を、自分で作る。画面は、祖先を意識しない。
 - **メモを外す条件**:
   1. **追いついたとき**。取得したフォルダが、メモの継承元のフォルダと同じで、その一覧が変更を反映していれば、外す。子孫のフォルダの取得では、判定しない。
      - 追加: 追加した行が、一覧に**ある**。

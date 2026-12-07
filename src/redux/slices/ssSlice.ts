@@ -16,6 +16,7 @@ import type {
 } from "@/api";
 import {
   applyPendingChanges,
+  getAncestorIds,
   reconcilePendingMutations,
   type PendingChange,
 } from "@/redux/slices/ssPendingChanges";
@@ -107,7 +108,19 @@ export type FolderCollaborationEntry = {
   status: "idle" | "loading" | "succeeded" | "failed";
 };
 
+/** いま操作している領域（センター）。領域に入ったときに、SS 画面が保存する */
+export type CurrentCenter = {
+  /** 領域のルートフォルダの ID */
+  rootFolderId: string;
+  /** 領域のルートフォルダの名前 */
+  rootFolderName: string;
+  /** 領域に対応する、センターの表示名（ラベル） */
+  label: string;
+};
+
 interface SSState {
+  /** いま操作している領域。まだ領域に入っていなければ undefined */
+  currentCenter?: CurrentCenter;
   collaborationsByFolderId: Record<string, FolderCollaborationEntry>;
   // 自分が成功させた変更で、Box の一覧が、まだ追いついていないもの（記録した順）。
   // 表示するとき、本物の一覧に重ねる。メモリのみ（再読み込みで消える）。
@@ -122,6 +135,7 @@ interface SSState {
 }
 
 const initialState: SSState = {
+  currentCenter: undefined,
   collaborationsByFolderId: {},
   pendingChanges: [],
   currentFolderByRootId: {},
@@ -145,6 +159,12 @@ const ssSlice = createSlice({
   name: sliceName,
   initialState,
   reducers: {
+    setCurrentCenter: (state, action: PayloadAction<CurrentCenter>) => {
+      state.currentCenter = action.payload;
+    },
+    clearCurrentCenter: (state) => {
+      state.currentCenter = undefined;
+    },
     setCurrentFolder: (
       state,
       action: PayloadAction<{ rootFolderId: string; folder: FolderInfo }>,
@@ -345,36 +365,63 @@ export const ssActions = ssSlice.actions;
 
 const ssRootSelector = (state: AppRootState) => state.ss;
 
+/** 領域（ルート）ごとの、現在のフォルダ（フォルダに入るたびに、フックが保存する） */
+const currentFolderSelector = (rootFolderId: string) =>
+  createSelector(
+    ssRootSelector,
+    (state) => state.currentFolderByRootId[rootFolderId],
+  );
+
+/**
+ * 表示用の一覧（本物の一覧に、保留した変更を重ねたもの）。一覧が未取得なら undefined。
+ * 呼び出し側は、useMemo で、selector を使い回す。
+ *
+ * 次の順で、作る。
+ *   1. relevantFolderIds: 表示するフォルダ自身と、その祖先の ID。
+ *      祖先は、currentCenter のルートフォルダ ID と、領域の現在のフォルダ（フォルダに入るたびに、フックが
+ *      Redux に保存する）の path_collection から作る。
+ *      領域が未設定なら、祖先なし。現在のフォルダが folderId と違うとき（切り替わりの途中など）は、
+ *      祖先を知らないので、領域のルートだけにする。
+ *   2. relevantMutations: 保留した変更のうち、設定元（folderId）が relevantFolderIds に含まれるもの。
+ *      その行は、表示するフォルダの一覧に出るのは、設定元が、そのフォルダ自身か祖先のときだけなので、
+ *      それ以外の変更は、この一覧に関係しない。
+ *   3. applyPendingChanges に、本物の一覧と relevantMutations を渡して、重ねる。
+ */
+const collaborationRowsSelector = (folderId: string) =>
+  createSelector(ssRootSelector, (state) => {
+    const items = state.collaborationsByFolderId[folderId]?.items;
+    if (!items) return undefined;
+
+    const rootFolderId = state.currentCenter?.rootFolderId;
+    let ancestorIds: string[] = [];
+    if (rootFolderId) {
+      const currentFolder = state.currentFolderByRootId[rootFolderId];
+      ancestorIds = getAncestorIds(
+        currentFolder?.id === folderId ? currentFolder : { id: folderId },
+        rootFolderId,
+      );
+    }
+    const relevantFolderIds = [folderId, ...ancestorIds];
+
+    const relevantMutations = state.pendingChanges.filter((mutation) =>
+      relevantFolderIds.includes(mutation.folderId),
+    );
+    return applyPendingChanges(items, relevantMutations);
+  });
+
 export const ssSelector = {
+  currentCenterSelector: () =>
+    createSelector(ssRootSelector, (state) => state.currentCenter),
   isLoadingSelector: () =>
     createSelector(ssRootSelector, (state) => state.isLoading),
-  /**
-   * 表示用の一覧（本物の一覧に、保留した変更を重ねたもの）。一覧が未取得なら undefined。
-   * 重い再計算を避けるため、呼び出し側は、useMemo で、selector を使い回す（ancestorIds も、同じ配列を渡す）。
-   */
-  collaborationRowsSelector: (folderId: string, ancestorIds: string[]) =>
-    createSelector(
-      [
-        (state: AppRootState) =>
-          state.ss.collaborationsByFolderId[folderId]?.items,
-        (state: AppRootState) => state.ss.pendingChanges,
-      ],
-      (fetched, pendingChanges) =>
-        fetched
-          ? applyPendingChanges(folderId, ancestorIds, fetched, pendingChanges)
-          : undefined,
-    ),
+  collaborationRowsSelector,
   collaborationStatusSelector: (folderId: string) =>
     createSelector(
       ssRootSelector,
       // エントリが無い（まだ取得していない）フォルダも "idle"
       (state) => state.collaborationsByFolderId[folderId]?.status ?? "idle",
     ),
-  currentFolderSelector: (rootFolderId: string) =>
-    createSelector(
-      ssRootSelector,
-      (state) => state.currentFolderByRootId[rootFolderId],
-    ),
+  currentFolderSelector,
   folderHistorySelector: (rootFolderId: string) =>
     createSelector(
       ssRootSelector,

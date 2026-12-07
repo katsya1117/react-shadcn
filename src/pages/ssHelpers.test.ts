@@ -2,7 +2,6 @@ import {
   buildPath,
   buildSourcePathByFolderId,
   findDuplicateCollaboration,
-  getAncestorIds,
   isManageableCollaboration,
   isShareAreaRouteFolderId,
   resolveCollaboratorType,
@@ -318,30 +317,5 @@ describe("findDuplicateCollaboration", () => {
 
   test("空配列は重複なし", () => {
     expect(findDuplicateCollaboration([], "u1", "user")).toBeUndefined();
-  });
-});
-
-describe("getAncestorIds", () => {
-  it("[I-01] pathCollection の ID と、領域のルートを返す（自分自身は含まない）", () => {
-    expect(
-      getAncestorIds(
-        { id: "B", pathCollection: { entries: [{ id: "0" }, { id: "root" }, { id: "A" }] } },
-        "root",
-      ).sort(),
-    ).toEqual(["0", "A", "root"]);
-  });
-
-  it("[I-02] pathCollection が無くても（復元の取得前など）、領域のルートを含める", () => {
-    expect(getAncestorIds({ id: "B" }, "root")).toEqual(["root"]);
-    expect(getAncestorIds({ id: "B", pathCollection: { entries: [] } }, "root")).toEqual(["root"]);
-  });
-
-  it("[I-03] 重複は除く。自分自身が、ルートや pathCollection にあっても含めない", () => {
-    expect(
-      getAncestorIds({ id: "root", pathCollection: { entries: [{ id: "root" }] } }, "root"),
-    ).toEqual([]);
-    expect(
-      getAncestorIds({ id: "B", pathCollection: { entries: [{ id: "root" }, { id: "root" }] } }, "root"),
-    ).toEqual(["root"]);
   });
 });

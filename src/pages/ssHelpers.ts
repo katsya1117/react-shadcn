@@ -126,20 +126,3 @@ export const toCollaborationListItem = (
     sourcePath: isInherited ? sourcePathByFolderId[sourceFolderId] : undefined,
   };
 };
-
-/**
- * 現在フォルダの祖先の ID を返す（自分自身は含まない）。
- * 保留した追加を、子孫のフォルダの一覧に出すために使う。
- * 領域のルートは、すべてのフォルダの祖先なので、pathCollection に無くても、必ず含める。
- */
-export const getAncestorIds = (
-  folder: { id: string; pathCollection?: { entries: { id: string }[] } },
-  rootFolderId: string,
-): string[] => {
-  const ids = new Set<string>(
-    (folder.pathCollection?.entries ?? []).map((entry) => entry.id),
-  );
-  ids.add(rootFolderId);
-  ids.delete(folder.id);
-  return [...ids];
-};

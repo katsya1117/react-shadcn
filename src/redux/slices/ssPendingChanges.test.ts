@@ -3,6 +3,7 @@ import {
   PENDING_TTL_MS,
   applyPendingChanges,
   evaluateMutationConvergence,
+  getAncestorIds,
   reconcilePendingMutations,
   type PendingChange,
 } from "@/redux/slices/ssPendingChanges";
@@ -223,50 +224,77 @@ describe("reconcilePendingMutations", () => {
 });
 
 describe("applyPendingChanges", () => {
+  // 渡すメモは、表示するフォルダに関係するものだけ（絞るのは、呼び出し側の selector）
+
   it("メモが無ければ、取得した一覧を、そのまま返す", () => {
-    const fetched = [row("c1")];
-    expect(applyPendingChanges("A", [], fetched, [])).toBe(fetched);
+    const items = [row("c1")];
+    expect(applyPendingChanges(items, [])).toBe(items);
   });
 
-  it("削除: 該当 ID の行を外す。継承行（子フォルダの一覧）にも効く", () => {
-    const fetched = [row("c1", "viewer", "A"), row("c2", "viewer", "A")];
-    const rows = applyPendingChanges("B", ["A"], fetched, [del("c1")]);
+  it("削除: 該当 ID の行を外す。継承行（子フォルダの一覧）にも効く（同じ ID で入っているため）", () => {
+    const items = [row("c1", "viewer", "A"), row("c2", "viewer", "A")];
+    const rows = applyPendingChanges(items, [del("c1")]);
     expect(rows.map((r) => r.id)).toEqual(["c2"]);
   });
 
   it("ロール変更: 該当 ID の行のロールを書き換える。元の配列は変えない", () => {
-    const fetched = [row("c1", "viewer")];
-    const rows = applyPendingChanges("B", ["A"], fetched, [upd("c1", "editor")]);
+    const items = [row("c1", "viewer")];
+    const rows = applyPendingChanges(items, [upd("c1", "editor")]);
     expect(rows[0].role).toBe("editor");
-    expect(fetched[0].role).toBe("viewer");
+    expect(items[0].role).toBe("viewer");
   });
 
-  it("追加: 追加先のフォルダ自身の一覧に、行を足す", () => {
-    const rows = applyPendingChanges("A", [], [row("c1")], [crt("c9")]);
+  it("追加: 一覧に無い行を足す", () => {
+    const rows = applyPendingChanges([row("c1")], [crt("c9")]);
     expect(rows.map((r) => r.id)).toEqual(["c1", "c9"]);
-  });
-
-  it("追加: 追加先の子孫の一覧にも、行を足す（継承行として出る）", () => {
-    const rows = applyPendingChanges("B", ["root", "A"], [row("c1")], [crt("c9", { folderId: "A" })]);
-    expect(rows.map((r) => r.id)).toEqual(["c1", "c9"]);
-  });
-
-  it("追加: 追加先と無関係なフォルダ（祖先、兄弟）の一覧には、足さない", () => {
-    expect(applyPendingChanges("X", ["root"], [row("c1")], [crt("c9", { folderId: "A" })])).toHaveLength(1);
   });
 
   it("追加: すでに一覧にある行は、重ねて足さない", () => {
-    const rows = applyPendingChanges("A", [], [row("c9")], [crt("c9")]);
+    const rows = applyPendingChanges([row("c9")], [crt("c9")]);
     expect(rows).toHaveLength(1);
   });
 
   it("追加して、すぐ削除した行は、一覧に出ない（記録した順に重ねる）", () => {
-    const rows = applyPendingChanges("A", [], [], [crt("c9"), del("c9", { hasAppeared: false })]);
+    const rows = applyPendingChanges(
+      [],
+      [crt("c9"), del("c9", { hasAppeared: false })],
+    );
     expect(rows).toEqual([]);
   });
 
   it("追加した行を、ロール変更した場合も、記録した順に重ねる", () => {
-    const rows = applyPendingChanges("A", [], [], [crt("c9"), upd("c9", "editor")]);
+    const rows = applyPendingChanges([], [crt("c9"), upd("c9", "editor")]);
     expect(rows[0].role).toBe("editor");
+  });
+
+  it("該当の行が無い削除、ロール変更は、何も起こさない", () => {
+    const items = [row("c1", "viewer")];
+    const rows = applyPendingChanges(items, [del("zzz"), upd("zzz", "editor")]);
+    expect(rows).toEqual(items);
+  });
+});
+
+describe("getAncestorIds", () => {
+  it("[I-01] pathCollection の ID と、領域のルートを返す（自分自身は含まない）", () => {
+    expect(
+      getAncestorIds(
+        { id: "B", pathCollection: { entries: [{ id: "0" }, { id: "root" }, { id: "A" }] } },
+        "root",
+      ).sort(),
+    ).toEqual(["0", "A", "root"]);
+  });
+
+  it("[I-02] pathCollection が無くても（復元の取得前など）、領域のルートを含める", () => {
+    expect(getAncestorIds({ id: "B" }, "root")).toEqual(["root"]);
+    expect(getAncestorIds({ id: "B", pathCollection: { entries: [] } }, "root")).toEqual(["root"]);
+  });
+
+  it("[I-03] 重複は除く。自分自身が、ルートや pathCollection にあっても含めない", () => {
+    expect(
+      getAncestorIds({ id: "root", pathCollection: { entries: [{ id: "root" }] } }, "root"),
+    ).toEqual([]);
+    expect(
+      getAncestorIds({ id: "B", pathCollection: { entries: [{ id: "root" }, { id: "root" }] } }, "root"),
+    ).toEqual(["root"]);
   });
 });
