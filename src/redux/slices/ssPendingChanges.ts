@@ -74,6 +74,16 @@ export type PendingChange = {
       folderId: string;
       collaborationId: string;
       role: RoleType;
+      /**
+       * 記録の時点で、本物の一覧（Box が返した内容）にあった、その行のロール。一覧に無かった行は undefined。
+       *
+       * ロール変更は、「その行が、変更後のロールで、一覧にある」ことで、追いついたと判定する。
+       * しかし、変更後のロールが、記録の時点の本物のロールと、同じなら、一覧が同じ値でも、
+       * 「追いついた」のか、「まだ何も反映されていない（古い）」のか、区別できない。
+       * 例: viewer → editor → viewer と続けて変更すると、2 回目の変更後（viewer）は、古い一覧（viewer）と同じ。
+       * その場合は、一覧の値では判定せず、期限で外す。
+       */
+      roleBefore?: RoleType;
     }
 );
 
@@ -93,6 +103,7 @@ export type ReconcileCheckResult = {
  * 判定の考え方（Box の一覧が、メモの内容を、すでに反映しているか）:
  *   追加       追加した行が、一覧に「ある」
  *   ロール変更 その行が一覧にあり、ロールが変更後と「同じ」
+ *              （ただし、変更後のロールが、記録の時点の本物のロールと同じなら、一覧の値では判定しない）
  *   削除       一度は一覧に出て（hasAppeared）、いまは「無い」
  *
  * 「この一覧が、判定の対象のフォルダのものか」は、ここでは見ない。
@@ -112,11 +123,16 @@ export const evaluateMutationConvergence = (
     case "update":
       return {
         // その行があり、ロールが変更後と同じなら、Box が変更を反映した。
-        // 行が無い場合は、追いついた証拠にならない（変更を反映したことにはならない）ので、未収束
-        converged: items.some(
-          (item) =>
-            item.id === mutation.collaborationId && item.role === mutation.role,
-        ),
+        // 行が無い場合は、追いついた証拠にならない（変更を反映したことにはならない）ので、未収束。
+        // 変更後のロールが、記録の時点の本物のロール（roleBefore）と同じなら、一覧が同じ値でも、
+        // 追いついたとは言えないので、一覧では判定しない（期限で外す）。
+        converged:
+          mutation.roleBefore !== mutation.role &&
+          items.some(
+            (item) =>
+              item.id === mutation.collaborationId &&
+              item.role === mutation.role,
+          ),
         nextMutation: mutation,
       };
     case "delete": {

@@ -6,7 +6,7 @@ import {
 } from "@reduxjs/toolkit";
 
 import type { AppRootState } from "@/redux/store";
-import type { FolderInfo } from "@/types/ss";
+import type { FolderInfo, RoleType } from "@/types/ss";
 import { BoxApi } from "@/api";
 import Config from "@/config/apiConfig";
 import type {
@@ -340,6 +340,23 @@ const ssSlice = createSlice({
         const updated = action.payload;
         const folderId = updated?.item?.id;
         if (!updated?.id || !folderId) return;
+
+        // 同じ行への、前のロール変更は、この変更に置き換える（最後の変更だけを重ねる）。
+        // 残すと、例えば viewer → editor → viewer のとき、最初の変更（editor）が、後の変更を上書きして見える。
+        state.pendingChanges = state.pendingChanges.filter(
+          (m) => !(m.type === "update" && m.collaborationId === updated.id),
+        );
+
+        // 記録の時点で、本物の一覧にあった、その行のロール（追いついたかの判定に使う。ssPendingChanges.ts を参照）
+        let roleBefore: RoleType | undefined;
+        for (const entry of Object.values(state.collaborationsByFolderId)) {
+          const row = entry.items?.find((r) => r.id === updated.id);
+          if (row) {
+            roleBefore = row.role;
+            break;
+          }
+        }
+
         const at = Date.now();
         state.pendingChanges.push({
           id: `update:${updated.id}:${at}`,
@@ -348,6 +365,7 @@ const ssSlice = createSlice({
           folderId,
           collaborationId: updated.id,
           role: updated.role,
+          roleBefore,
         });
       })
       .addCase(updateCollaborations.rejected, (state, action) => {

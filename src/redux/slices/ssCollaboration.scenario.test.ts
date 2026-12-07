@@ -467,15 +467,46 @@ describe("F. 複数の変更", () => {
     expect(画面.ロール("佐藤")).toBe("editor");
   });
 
-  // 既知の問題（docs/test-cases-collaboration.md の「既知の問題」）:
-  // ロールを、viewer → editor → viewer と、続けて変更すると、後の変更（元に戻す）が、
-  // 「Box の一覧と同じ値」なので、すぐ追いついたと判定されて外れ、前の変更（editor）だけが残り、
-  // 画面に、古い値（editor）が出る。直ったら、it.failing を it に変える。
-  it.failing("[F-03] 同じ行のロールを、続けて変更して、元に戻したら、最後の値（元のロール）が表示される", async () => {
+  it("[F-03] 同じ行のロールを、続けて変更して、元に戻したら、最後の値（元のロール）が表示される", async () => {
+    // 前提: 田中さんは viewer。Box は、変更の反映が、遅れる
+    box.最初からいる("A", 田中, "viewer");
+    await 画面.フォルダを開く("A");
+    // 操作: viewer → editor → viewer
+    await 画面.ロールを変更("田中", "editor");
+    await 画面.ロールを変更("田中", "viewer");
+    await 画面.取得し直す(); // Box は、まだ、最初の viewer のまま
+    // 期待: 最後の値（viewer）が表示される。前の変更（editor）は、置き換えられている
+    expect(画面.ロール("田中")).toBe("viewer");
+    expect(画面.メモ()).toHaveLength(1);
+  });
+
+  it("[F-04] 続けて変更して元に戻した後、Box が追いついても、最後の値（元のロール）が表示される", async () => {
     box.最初からいる("A", 田中, "viewer");
     await 画面.フォルダを開く("A");
     await 画面.ロールを変更("田中", "editor");
     await 画面.ロールを変更("田中", "viewer");
+    box.追いつく();
+    await 画面.取得し直す();
+    expect(画面.ロール("田中")).toBe("viewer");
+    // 変更後のロールが、記録の時点の本物のロールと同じなので、一覧の値では判定できず、期限まで残る（表示は正しい）
+    expect(画面.メモ()).toHaveLength(1);
+    経過(PENDING_TTL_MS / 1000);
+    await 画面.取得し直す();
+    expect(画面.メモ()).toHaveLength(0);
+    expect(画面.ロール("田中")).toBe("viewer");
+  });
+
+  it("[F-05] 続けて変更して元に戻す途中で、Box が、最初の変更（editor）だけを、一覧に反映しても、表示は最後の値（viewer）のまま", async () => {
+    box.最初からいる("A", 田中, "viewer");
+    await 画面.フォルダを開く("A");
+    await 画面.ロールを変更("田中", "editor");
+    await 画面.ロールを変更("田中", "viewer");
+    // Box: 最初の変更（editor）だけが、一覧に見える
+    box.次の1件だけ反映する();
+    await 画面.取得し直す();
+    expect(画面.ロール("田中")).toBe("viewer");
+    // Box: 2 つ目の変更（viewer）も見える
+    box.追いつく();
     await 画面.取得し直す();
     expect(画面.ロール("田中")).toBe("viewer");
   });

@@ -566,6 +566,56 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
       expect(viewOf(store, "f2", ["f1"])?.find((r) => r.id === "c-inherited")?.role).toBe("editor");
     });
 
+    it("記録の時点で、本物の一覧にあったロール（roleBefore）を持つ。一覧に無い行は undefined", async () => {
+      jest
+        .spyOn(BoxApi.prototype, "updateCollaboration")
+        .mockResolvedValue({ data: row("c1", "editor") } as never);
+      const store = makeStore();
+
+      await store.dispatch(
+        updateCollaborations({ collaborationId: "c1", params: { role: "editor" } }),
+      );
+
+      expect(pendingOf(store)).toMatchObject([
+        { type: "update", collaborationId: "c1", role: "editor", roleBefore: "viewer" },
+      ]);
+    });
+
+    it("[F-03] 同じ行への、前のロール変更は、後の変更に置き換える（最後の変更だけを残す）", async () => {
+      const update = jest.spyOn(BoxApi.prototype, "updateCollaboration");
+      update.mockResolvedValueOnce({ data: row("c1", "editor") } as never);
+      update.mockResolvedValueOnce({ data: row("c1", "viewer") } as never);
+      const store = makeStore();
+
+      await store.dispatch(
+        updateCollaborations({ collaborationId: "c1", params: { role: "editor" } }),
+      );
+      await store.dispatch(
+        updateCollaborations({ collaborationId: "c1", params: { role: "viewer" } }),
+      );
+
+      expect(pendingOf(store)).toMatchObject([
+        { type: "update", collaborationId: "c1", role: "viewer", roleBefore: "viewer" },
+      ]);
+      expect(viewOf(store, "f1")?.find((r) => r.id === "c1")?.role).toBe("viewer");
+    });
+
+    it("別の行へのロール変更は、置き換えない", async () => {
+      const update = jest.spyOn(BoxApi.prototype, "updateCollaboration");
+      update.mockResolvedValueOnce({ data: row("c1", "editor") } as never);
+      update.mockResolvedValueOnce({ data: row("c-inherited", "editor") } as never);
+      const store = makeStore();
+
+      await store.dispatch(
+        updateCollaborations({ collaborationId: "c1", params: { role: "editor" } }),
+      );
+      await store.dispatch(
+        updateCollaborations({ collaborationId: "c-inherited", params: { role: "editor" } }),
+      );
+
+      expect(pendingOf(store)).toHaveLength(2);
+    });
+
     it("応答が空（対象が無いなど）のときは、記録しない", async () => {
       jest.spyOn(BoxApi.prototype, "updateCollaboration").mockResolvedValue({ data: null } as never);
       const store = makeStore();

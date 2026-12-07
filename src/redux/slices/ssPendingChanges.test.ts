@@ -74,6 +74,14 @@ describe("evaluateMutationConvergence", () => {
         evaluateMutationConvergence(upd("c1", "editor"), [row("c1", "viewer")]).converged,
       ).toBe(false);
     });
+    it("変更後のロールが、記録の時点の本物のロール（roleBefore）と同じなら、一覧が同じ値でも、未収束（古い一覧と区別できない）", () => {
+      const mutation: PendingChange = { ...upd("c1", "viewer"), roleBefore: "viewer" };
+      expect(evaluateMutationConvergence(mutation, [row("c1", "viewer")]).converged).toBe(false);
+    });
+    it("roleBefore が、変更後のロールと違えば、一覧が変更後のロールになった時点で、収束", () => {
+      const mutation: PendingChange = { ...upd("c1", "editor"), roleBefore: "viewer" };
+      expect(evaluateMutationConvergence(mutation, [row("c1", "editor")]).converged).toBe(true);
+    });
     it("該当の行が無ければ、未収束（行が無いことは、追いついた証拠にならない）", () => {
       expect(evaluateMutationConvergence(upd("c1", "editor"), []).converged).toBe(false);
     });
