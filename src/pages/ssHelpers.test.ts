@@ -322,7 +322,7 @@ describe("findDuplicateCollaboration", () => {
 });
 
 describe("getAncestorIds", () => {
-  it("pathCollection の ID と、領域のルートを返す（自分自身は含まない）", () => {
+  it("[I-01] pathCollection の ID と、領域のルートを返す（自分自身は含まない）", () => {
     expect(
       getAncestorIds(
         { id: "B", pathCollection: { entries: [{ id: "0" }, { id: "root" }, { id: "A" }] } },
@@ -331,12 +331,12 @@ describe("getAncestorIds", () => {
     ).toEqual(["0", "A", "root"]);
   });
 
-  it("pathCollection が無くても（復元の取得前など）、領域のルートを含める", () => {
+  it("[I-02] pathCollection が無くても（復元の取得前など）、領域のルートを含める", () => {
     expect(getAncestorIds({ id: "B" }, "root")).toEqual(["root"]);
     expect(getAncestorIds({ id: "B", pathCollection: { entries: [] } }, "root")).toEqual(["root"]);
   });
 
-  it("重複は除く。自分自身が、ルートや pathCollection にあっても含めない", () => {
+  it("[I-03] 重複は除く。自分自身が、ルートや pathCollection にあっても含めない", () => {
     expect(
       getAncestorIds({ id: "root", pathCollection: { entries: [{ id: "root" }] } }, "root"),
     ).toEqual([]);

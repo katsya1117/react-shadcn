@@ -487,7 +487,7 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
       expect(viewOf(store, "f1")?.map((r) => r.id)).toEqual(["c1", "c-inherited"]);
     });
 
-    it("継承元が分からない行（どの一覧にも、メモにも無い）は、記録しない", async () => {
+    it("[C-10] 継承元が分からない行（どの一覧にも、メモにも無い）は、記録しない", async () => {
       jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockResolvedValue({ data: undefined } as never);
       const store = makeStore();
 

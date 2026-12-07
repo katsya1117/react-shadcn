@@ -131,7 +131,7 @@ describe("useCollaboratorActions: 追加", () => {
     );
   });
 
-  it("すでに設定済みの相手なら、通知だけ出して登録せず、一覧を取り直す", async () => {
+  it("[B-07] すでに設定済みの相手なら、通知だけ出して登録せず、一覧を取り直す", async () => {
     const create = jest.spyOn(BoxApi.prototype, "createCollaborations");
     const { result } = setupHook({
       currentRows: [
@@ -156,7 +156,7 @@ describe("useCollaboratorActions: 追加", () => {
     expect(result.current.selectedCollaborator).not.toBeNull();
   });
 
-  it("一覧が未取得なら、重複チェックを行わず、追加を実行する（サーバーが、最終的に判定する）", async () => {
+  it("[B-08] 一覧が未取得なら、重複チェックを行わず、追加を実行する（サーバーが、最終的に判定する）", async () => {
     const create = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as never });
@@ -169,7 +169,7 @@ describe("useCollaboratorActions: 追加", () => {
     expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
   });
 
-  it("API が失敗したら、通知して、一覧は更新せず、入力を残す", async () => {
+  it("[B-09] 追加が失敗したら、通知して、入力を残し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("create fail"));
@@ -219,7 +219,7 @@ describe("useCollaboratorActions: 削除", () => {
     expect(toast.success).toHaveBeenCalledWith("User1 を削除しました");
   });
 
-  it("失敗したら、「何に失敗したか」に、理由を添えて通知する", async () => {
+  it("[C-12] 削除が失敗したら、「何に失敗したか」に理由を添えて通知し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockRejectedValue(new Error("delete fail"));
@@ -249,7 +249,7 @@ describe("useCollaboratorActions: ロール更新", () => {
     expect(toast.success).toHaveBeenCalledWith("User1 のロールを更新しました");
   });
 
-  it("失敗したら、通知して、一覧は更新しない", async () => {
+  it("[D-08] ロール変更が失敗したら、通知し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockRejectedValue(new Error("update fail"));
@@ -266,7 +266,7 @@ describe("useCollaboratorActions: ロール更新", () => {
 });
 
 describe("useCollaboratorActions: 実行中フラグ", () => {
-  it("操作の実行中は true、終わると false に戻る", async () => {
+  it("[H-01] 操作の実行中は true、終わると false に戻る", async () => {
     let resolveDelete!: (v: { data: boolean }) => void;
     jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockReturnValue(
       new Promise((r) => {
@@ -289,7 +289,7 @@ describe("useCollaboratorActions: 実行中フラグ", () => {
     expect(result.current.isMutating).toBe(false);
   });
 
-  it("操作が重なったら、最後の 1 件が終わるまで true のまま", async () => {
+  it("[H-02] 操作が重なったら、最後の 1 件が終わるまで true のまま", async () => {
     const resolvers: Array<(v: { data: boolean }) => void> = [];
     jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockImplementation(
       () =>
@@ -321,7 +321,7 @@ describe("useCollaboratorActions: 実行中フラグ", () => {
 });
 
 describe("useCollaboratorActions: フォーム", () => {
-  it("フォルダが変わったら、入力中の内容を初期値に戻す", () => {
+  it("[H-03] フォルダが変わったら、入力中の内容を初期値に戻す", () => {
     const { result, rerender } = setupHook();
     selectNewUser(result);
     act(() => result.current.setSelectedRole("editor"));

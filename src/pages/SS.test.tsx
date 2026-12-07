@@ -1170,7 +1170,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).toHaveBeenCalledWith(VALID_ROOT_FOLDER_ID, expect.anything());
   });
 
-  it("フォルダが変わったら、新しいフォルダの一覧を取得する", async () => {
+  it("[A-07] フォルダが変わったら、新しいフォルダの一覧を取得する", async () => {
     const { user } = makeStore();
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
 
@@ -1190,7 +1190,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).toHaveBeenLastCalledWith("child-folder", expect.anything());
   });
 
-  it("復元中は、一覧を取得しない", async () => {
+  it("[A-06] 復元中は、一覧を取得しない", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({ isRestoring: true }),
     );
