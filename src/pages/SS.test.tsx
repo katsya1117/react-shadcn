@@ -114,7 +114,7 @@ import {
   ExplorerRestoreSkeleton,
   CollaborationPanelSkeleton,
 } from "./SS";
-import { ssSliceReducer, COLLABORATION_STALE_MS } from "@/redux/slices/ssSlice";
+import { ssSliceReducer } from "@/redux/slices/ssSlice";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { BoxApi } from "@/api";
@@ -271,6 +271,66 @@ describe("SS: 管理者のゲート", () => {
     const ss = (store.getState() as any).ss;
     expect(ss.currentFolderByRootId[VALID_ROOT_FOLDER_ID]).toBeUndefined();
     expect(ss.folderHistoryByRootId[VALID_ROOT_FOLDER_ID]).toBeUndefined();
+  });
+});
+
+// ===== SS: 領域（currentCenter）の保存 =====
+
+describe("SS: 領域（currentCenter）の保存", () => {
+  const mockGate = (status: "checking" | "allowed" | "denied") =>
+    (useAreaAdminGate as any).mockReturnValue(status);
+
+  afterEach(() => {
+    mockGate("allowed");
+  });
+
+  it("[H-04] 管理者と確認できたら、領域のルートフォルダ ID・名前・ラベルを保存して、SSContent を描画する", async () => {
+    const { store } = makeStore();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
+    });
+    expect((store.getState() as any).ss.currentCenter).toEqual({
+      rootFolderId: VALID_ROOT_FOLDER_ID,
+      rootFolderName: "qms",
+      label: "QMS事務局",
+    });
+  });
+
+  it("[H-05] 別の領域が保存されていても、その領域に入ったら、入った領域の情報で上書きしてから、SSContent を描画する", async () => {
+    const { store } = makeStore({
+      currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
+    } as any);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
+    });
+    expect((store.getState() as any).ss.currentCenter.rootFolderId).toBe(VALID_ROOT_FOLDER_ID);
+    // 古い領域の情報で、SSContent（フォルダの復元など）を動かさない
+    const calls = (useFolderNavigation as any).mock.calls as Array<[{ rootFolderId: string }]>;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(([arg]) => arg.rootFolderId === VALID_ROOT_FOLDER_ID)).toBe(true);
+  });
+
+  it("[H-06] 確認中は、領域を保存しない", () => {
+    mockGate("checking");
+    const { store } = makeStore();
+    expect((store.getState() as any).ss.currentCenter).toBeUndefined();
+  });
+
+  it("[H-07] 管理者でないときは、保存してあった領域を破棄する", async () => {
+    mockGate("denied");
+    const { store } = makeStore({
+      currentCenter: {
+        rootFolderId: VALID_ROOT_FOLDER_ID,
+        rootFolderName: "qms",
+        label: "QMS事務局",
+      },
+    } as any);
+
+    await waitFor(() => {
+      expect((store.getState() as any).ss.currentCenter).toBeUndefined();
+    });
   });
 });
 
@@ -1070,16 +1130,11 @@ describe("追加ブランチカバレッジ", () => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
     );
 
-    // 1 回目の dispatch は重複チェック用の一覧の確認（ensureFolderCollaborations。一覧が新しいときは取得しない）。これは成功させ、
-    // 2 回目以降（createCollaborations）を「文字列でないエラー」で失敗させる。
-    dispatchSpy
-      .mockImplementationOnce(
-        () =>
-          Object.assign(Promise.resolve(), {
-            unwrap: () => Promise.resolve([]),
-          }) as never,
-      )
-      .mockReturnValue(dispatchUnwrapRejectsWith(new Error("non-string error")));
+    // 重複チェックは、画面の一覧で行う（通信しない）ので、追加の dispatch（createCollaborations）を、
+    // 「文字列でないエラー」で失敗させる。
+    dispatchSpy.mockReturnValue(
+      dispatchUnwrapRejectsWith(new Error("non-string error")),
+    );
 
     await user.click(screen.getByText("select-collaborator"));
     await user.click(screen.getByText("add-collaborator"));
@@ -1175,7 +1230,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).toHaveBeenCalledWith(VALID_ROOT_FOLDER_ID, expect.anything());
   });
 
-  it("フォルダが変わったら、新しいフォルダの一覧を取得する", async () => {
+  it("[A-07] フォルダが変わったら、新しいフォルダの一覧を取得する", async () => {
     const { user } = makeStore();
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
 
@@ -1195,7 +1250,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).toHaveBeenLastCalledWith("child-folder", expect.anything());
   });
 
-  it("復元中は、一覧を取得しない", async () => {
+  it("[A-06] 復元中は、一覧を取得しない", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({ isRestoring: true }),
     );
@@ -1208,7 +1263,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).not.toHaveBeenCalled();
   });
 
-  it("追加すると、一覧が新しいので、重複チェックでも、追加後も取り直さない（取得は表示時の 1 回だけ）", async () => {
+  it("追加すると、一覧は、表示時の 1 回だけ取得する（重複チェックでも、追加の後にも、取り直さない）", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({
@@ -1230,32 +1285,58 @@ describe("コラボレーター一覧の取得タイミング", () => {
       expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
     });
     expect(fetchSpy()).toHaveBeenCalledTimes(1);
-    // 一覧には、追加の応答の内容が出る
+    // 一覧には、保留した追加が、重なって出る（Box の一覧が、まだ古くても）
     expect(screen.getByText("New User")).toBeInTheDocument();
   });
 
-  it("他の人が追加済みで、表示中の一覧が古ければ、追加時の取得結果で重複を検出して止める", async () => {
-    const createSpy = jest.spyOn(BoxApi.prototype, "createCollaborations");
+  it("追加した行は、Box が古い一覧を返す取得（フォルダの再取得）の後も、表示に残る", async () => {
     jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValueOnce({ data: [] }) // 表示したとき: まだ誰もいない
-      .mockResolvedValueOnce({
-        data: [
-          {
-            id: "c9",
-            accessible_by: { id: "new-user", name: "New User", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true,
-          } as any,
-        ],
-      }); // 追加時: その間に他の人が追加していた
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({
+        data: {
+          id: "c-new",
+          role: "viewer",
+          can_view_path: true,
+          accessible_by: { id: "new-user", name: "New User", type: "user" },
+          item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+        } as any,
+      });
     const { user } = makeStore();
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+    await waitFor(() => expect(screen.getByText("New User")).toBeInTheDocument());
 
-    // 閾値を過ぎて、表示中の一覧が古くなったことにする
-    const realNow = Date.now();
-    jest.spyOn(Date, "now").mockReturnValue(realNow + COLLABORATION_STALE_MS + 1000);
+    // 追加の直後に、別フォルダへ移動して、戻る。Box は、まだ追加前の一覧（空）を返す
+    jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({ data: [] });
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: { id: "other", name: "other", pathCollection: { entries: [] } },
+      }),
+    );
+    await user.click(screen.getByText("select-collaborator"));
+    (useFolderNavigation as any).mockReturnValue(makeBoxExplorerMock());
+    await user.click(screen.getByText("select-collaborator"));
+
+    await waitFor(() => expect(screen.getByText("New User")).toBeInTheDocument());
+  });
+
+  it("画面の一覧に、すでにいる相手を追加しようとすると、重複を検出して止め、一覧を取り直す", async () => {
+    const createSpy = jest.spyOn(BoxApi.prototype, "createCollaborations");
+    jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({
+      data: [
+        {
+          id: "c9",
+          accessible_by: { id: "new-user", name: "New User", type: "user" as const },
+          role: "viewer" as const,
+          item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+          can_view_path: true,
+        } as any,
+      ],
+    });
+    const { user } = makeStore();
+    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText("New User")).toBeInTheDocument());
 
     await user.click(screen.getByText("select-collaborator"));
     await user.click(screen.getByText("add-collaborator"));
@@ -1264,34 +1345,11 @@ describe("コラボレーター一覧の取得タイミング", () => {
       expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
     });
     expect(createSpy).not.toHaveBeenCalled();
-  });
-
-  it("重複を検出したら、一覧を強制的に取り直す", async () => {
-    const existing = {
-      id: "c9",
-      accessible_by: { id: "new-user", name: "New User", type: "user" as const },
-      role: "viewer" as const,
-      item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-      can_view_path: true,
-    } as any;
-    // 表示時の一覧にすでに含まれている（一覧は新しいので、追加時は取得しない）
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({ data: [existing] });
-    const { user } = makeStore();
-    await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
-    });
-    // 閾値以内でも、強制取得で、もう 1 回取得する
+    // 画面に出ていない重複の可能性があるので、取り直して、実態に合わせる
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
   });
 
-  it("追加が失敗したら、一覧を強制的に取り直す", async () => {
+  it("追加が失敗したら、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("conflict"));

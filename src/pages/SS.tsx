@@ -12,7 +12,6 @@ import { toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   getFolderCollaborations,
-  isConditionError,
   ssActions,
   ssSelector,
 } from "@/redux/slices/ssSlice";
@@ -102,7 +101,6 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
 
   // ----- Selectors -----
   const userCd = useSelector(userSelector.loginUserCdSelector());
-  const collaborationsByFolderId = useSelector(ssSelector.collaborationsByFolderIdSelector());
   const rememberedCurrentFolder = useSelector(
     ssSelector.currentFolderSelector(rootFolderId),
   );
@@ -195,7 +193,12 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   const currentCollaborationStatus = useSelector(
     ssSelector.collaborationStatusSelector(currentFolder.id),
   );
-  const currentCollaborationRows = collaborationsByFolderId[currentFolder.id];
+  // 表示用の一覧（Box が返した一覧に、保留した変更を重ねたもの）。未取得なら undefined。
+  const collaborationRowsSelector = useMemo(
+    () => ssSelector.collaborationRowsSelector(currentFolder.id),
+    [currentFolder.id],
+  );
+  const currentCollaborationRows = useSelector(collaborationRowsSelector);
 
   const collaborators = useMemo<CollaborationListItem[]>(() => {
     const rows = currentCollaborationRows ?? [];
@@ -220,15 +223,12 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
         currentCollaborationStatus === "loading"));
 
   // フォルダが変わるたびに、そのフォルダの一覧を、Box から取得する（復元中は取得しない）。
-  // 最近取得、または変更の応答で更新した一覧は、取り直さない（COLLABORATION_STALE_MS を参照）。
-  // 追加・削除・ロール変更の後も、取り直さない（応答の内容で、ssSlice が一覧を更新する。useCollaboratorActions の説明を参照）。
+  // 追加・削除・ロール変更の後は、取り直さない（保留した変更に記録し、表示のときに重ねる。ssSlice の説明を参照）。
   useEffect(() => {
     if (isRestoring) return;
-    dispatch(getFolderCollaborations({ folderId: currentFolder.id }))
+    dispatch(getFolderCollaborations(currentFolder.id))
       .unwrap()
-      .catch((e) => {
-        // 最近取得した一覧は、取り直さない（見送っただけで、失敗ではない）
-        if (isConditionError(e)) return;
+      .catch(() => {
         toast.error("コラボレーター一覧の取得に失敗しました");
       });
   }, [isRestoring, currentFolder.id, dispatch]);
@@ -288,6 +288,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
     updateRole: handleUpdateCollaboratorRole,
   } = useCollaboratorActions({
     currentFolderId: currentFolder.id,
+    currentRows: currentCollaborationRows,
   });
 
   // ----- Render -----
@@ -371,6 +372,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
 export const SS = () => {
   const { rootFolderId: routeFolderId } = useParams();
   const dispatch = useAppDispatch();
+  const currentCenter = useSelector(ssSelector.currentCenterSelector());
   // 画面に入るたびに、ログインユーザーがその領域の管理者かを、サーバーに確認する。
   // 確認が終わる（"allowed"）まで SSContent を描画しない。これにより、フォルダの復元・Box トークンの取得・
   // Explorer の生成は、権限の確認後にだけ走る（URL 直接指定・他画面から戻る場合も同じ）。
@@ -383,7 +385,23 @@ export const SS = () => {
     if (gate !== "denied" || !routeFolderId) return;
     dispatch(ssActions.clearCurrentFolder(routeFolderId));
     dispatch(ssActions.clearFolderHistory(routeFolderId));
+    dispatch(ssActions.clearCurrentCenter());
     toast.error("この領域の管理者のみ利用できます");
+  }, [gate, routeFolderId, dispatch]);
+
+  // 管理者と確認できたら、いま操作する領域（ルートフォルダ ID・名前・ラベル）を、Redux に保存する。
+  // SSContent は、保存が終わってから描画する（古い領域の情報で、描画しないため）。
+  useEffect(() => {
+    if (gate !== "allowed" || !routeFolderId) return;
+    const area = SHARE_AREAS.find((a) => a.boxFolderId === routeFolderId);
+    if (!area) return;
+    dispatch(
+      ssActions.setCurrentCenter({
+        rootFolderId: area.boxFolderId,
+        rootFolderName: area.folderName,
+        label: area.label,
+      }),
+    );
   }, [gate, routeFolderId, dispatch]);
 
   if (!isShareAreaRouteFolderId(routeFolderId)) {
@@ -392,22 +410,15 @@ export const SS = () => {
   if (gate === "denied") {
     return <Navigate replace to={UrlPath.ShareArea} />;
   }
-  if (gate === "checking") {
+  if (gate === "checking" || currentCenter?.rootFolderId !== routeFolderId) {
     return <SSGateSkeleton />;
   }
 
-  // SHARE_AREAS から対象領域を引いて folderName を渡す。
-  // isShareAreaRouteFolderId で存在確認済みなので non-null assertion は安全。
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const areaFolderName = SHARE_AREAS.find(
-    (a) => a.boxFolderId === routeFolderId,
-  )!.folderName;
-
   return (
     <SSContent
-      key={routeFolderId}
-      rootFolderId={routeFolderId}
-      areaFolderName={areaFolderName}
+      key={currentCenter.rootFolderId}
+      rootFolderId={currentCenter.rootFolderId}
+      areaFolderName={currentCenter.rootFolderName}
     />
   );
 };

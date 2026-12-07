@@ -5,7 +5,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { act, renderHook } from "@testing-library/react";
 
-import { BoxApi } from "@/api";
+import { BoxApi, type GetFolderCollaborationsResponse } from "@/api";
 import { toast } from "@/components/ui/sonner";
 import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { ssSliceReducer } from "@/redux/slices/ssSlice";
@@ -50,11 +50,16 @@ const setupHook = (
   options: {
     folderId?: string;
     groups?: { label: string; value: string }[];
+    /** 画面に出ている一覧（保留した変更を重ねたもの）。既定は、まだ誰もいない一覧 */
+    currentRows?: GetFolderCollaborationsResponse[];
   } = {},
 ) => {
   const hook = renderHook(
     ({ folderId }: { folderId: string }) =>
-      useCollaboratorActions({ currentFolderId: folderId }),
+      useCollaboratorActions({
+        currentFolderId: folderId,
+        currentRows: "currentRows" in options ? options.currentRows : [],
+      }),
     {
       wrapper: makeWrapper(options.groups),
       initialProps: { folderId: options.folderId ?? FOLDER_ID },
@@ -98,8 +103,8 @@ describe("useCollaboratorActions: 追加", () => {
     await act(() => result.current.add());
 
     expect(create).toHaveBeenCalledTimes(1);
-    // 取得は、重複チェックの 1 回だけ（変更の後に、取り直さない）
-    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
+    // 一覧は、取得しない（重複チェックは、画面の一覧で行い、変更の後にも、取り直さない）
+    expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("New User を追加しました");
     expect(result.current.selectedCollaborator).toBeNull();
     expect(result.current.selectedRole).toBe("viewer");
@@ -126,9 +131,10 @@ describe("useCollaboratorActions: 追加", () => {
     );
   });
 
-  it("すでに設定済みの相手なら、通知だけ出して登録しない", async () => {
-    jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({
-      data: [
+  it("[B-07] すでに設定済みの相手なら、通知だけ出して登録せず、一覧を取り直す", async () => {
+    const create = jest.spyOn(BoxApi.prototype, "createCollaborations");
+    const { result } = setupHook({
+      currentRows: [
         {
           id: "c-exist",
           accessible_by: { id: "new-user", name: "New User", type: "user" },
@@ -137,34 +143,33 @@ describe("useCollaboratorActions: 追加", () => {
         } as never,
       ],
     });
-    const create = jest.spyOn(BoxApi.prototype, "createCollaborations");
-    const { result } = setupHook();
     selectNewUser(result);
 
     await act(() => result.current.add());
 
     expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
     expect(create).not.toHaveBeenCalled();
+    // 画面に出ていない重複の可能性があるので、取り直して実態に合わせる
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledWith(FOLDER_ID, expect.anything());
     // 失敗したときは、入力を残す（やり直せるように）
     expect(result.current.selectedCollaborator).not.toBeNull();
   });
 
-  it("重複チェックのための一覧取得に失敗したら、通知して登録しない", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockRejectedValue(new Error("fetch fail"));
-    const create = jest.spyOn(BoxApi.prototype, "createCollaborations");
-    const { result } = setupHook();
+  it("[B-08] 一覧が未取得なら、重複チェックを行わず、追加を実行する（サーバーが、最終的に判定する）", async () => {
+    const create = jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: {} as never });
+    const { result } = setupHook({ currentRows: undefined });
     selectNewUser(result);
 
     await act(() => result.current.add());
 
-    expect(toast.error).toHaveBeenCalledWith("コラボレーター一覧の取得に失敗しました");
-    expect(create).not.toHaveBeenCalled();
-    expect(result.current.isMutating).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
   });
 
-  it("API が失敗したら、通知して、一覧は更新せず、入力を残す", async () => {
+  it("[B-09] 追加が失敗したら、通知して、入力を残し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("create fail"));
@@ -178,6 +183,8 @@ describe("useCollaboratorActions: 追加", () => {
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(result.current.selectedCollaborator).not.toBeNull();
+    // 失敗は、画面の一覧が、実態とずれているサインなので、取り直す
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
   });
 
   it("サーバーが返したエラーの文（title 形式）は、理由として通知に添える", async () => {
@@ -212,7 +219,7 @@ describe("useCollaboratorActions: 削除", () => {
     expect(toast.success).toHaveBeenCalledWith("User1 を削除しました");
   });
 
-  it("失敗したら、「何に失敗したか」に、理由を添えて通知する", async () => {
+  it("[C-12] 削除が失敗したら、「何に失敗したか」に理由を添えて通知し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockRejectedValue(new Error("delete fail"));
@@ -223,6 +230,7 @@ describe("useCollaboratorActions: 削除", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "コラボレーターの削除に失敗しました: 予期せぬエラーが発生しました。",
     );
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
   });
 
 });
@@ -241,7 +249,7 @@ describe("useCollaboratorActions: ロール更新", () => {
     expect(toast.success).toHaveBeenCalledWith("User1 のロールを更新しました");
   });
 
-  it("失敗したら、通知して、一覧は更新しない", async () => {
+  it("[D-08] ロール変更が失敗したら、通知し、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockRejectedValue(new Error("update fail"));
@@ -252,12 +260,13 @@ describe("useCollaboratorActions: ロール更新", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "コラボレーターのロール更新に失敗しました: 予期せぬエラーが発生しました。",
     );
+    expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
   });
 
 });
 
 describe("useCollaboratorActions: 実行中フラグ", () => {
-  it("操作の実行中は true、終わると false に戻る", async () => {
+  it("[H-01] 操作の実行中は true、終わると false に戻る", async () => {
     let resolveDelete!: (v: { data: boolean }) => void;
     jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockReturnValue(
       new Promise((r) => {
@@ -280,7 +289,7 @@ describe("useCollaboratorActions: 実行中フラグ", () => {
     expect(result.current.isMutating).toBe(false);
   });
 
-  it("操作が重なったら、最後の 1 件が終わるまで true のまま", async () => {
+  it("[H-02] 操作が重なったら、最後の 1 件が終わるまで true のまま", async () => {
     const resolvers: Array<(v: { data: boolean }) => void> = [];
     jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockImplementation(
       () =>
@@ -312,7 +321,7 @@ describe("useCollaboratorActions: 実行中フラグ", () => {
 });
 
 describe("useCollaboratorActions: フォーム", () => {
-  it("フォルダが変わったら、入力中の内容を初期値に戻す", () => {
+  it("[H-03] フォルダが変わったら、入力中の内容を初期値に戻す", () => {
     const { result, rerender } = setupHook();
     selectNewUser(result);
     act(() => result.current.setSelectedRole("editor"));
