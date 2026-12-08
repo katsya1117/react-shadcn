@@ -29,9 +29,11 @@ import type { RoleType } from "@/types/ss";
  *                                         → 田中さんは出ない        （applyPendingChanges）
  *   ③ 別のフォルダへ移動して戻る → A を取得する。Box がまだ古く、田中さんを返す
  *                                         → 本物は古いが、メモが重なり、田中さんは出ない
- *   ④ 次に A を取得したとき、Box が追いつき、田中さんが一覧から消えていた
+ *   ④ 次に A（または、A の子孫の B）を取得したとき、Box が追いつき、田中さんが一覧から消えていた
  *                                         → 「追いついた」と判定して、メモを捨てる
  *                                                                  （reconcilePendingMutations）
+ *      メモを捨てるとき、手元に残っている古い一覧にも、その変更を反映しておく（ssSlice 側）。
+ *      そうしないと、古い一覧（田中さんを含む）が、補正なしで見えてしまう。
  *   ⑤ ④より前に 60 秒たったら、追いついたか分からなくても、メモを捨てる
  */
 
@@ -42,7 +44,10 @@ import type { RoleType } from "@/types/ss";
  * folderId は、3 種類とも「その設定を行ったフォルダ（継承元）」。
  * - 親フォルダ A に設定したコラボレーションは、子フォルダ B の一覧にも、継承行として、同じ ID で出る。
  * - 子フォルダ B の画面から、その継承行を削除した場合も、folderId は、B ではなく A（継承元）になる。
- * 収束（追いついたか）の判定は、この folderId のフォルダを取得したときだけ行う（子孫の取得では、判定しない）。
+ * 収束（追いついたか）の判定は、この folderId のフォルダ、またはその子孫を取得したときに行う。
+ *   - 子孫の一覧にも、継承行として、同じ ID で入る（Box の仕様）ので、子孫の一覧で見つけて、判定してよい。
+ *   - 祖先の一覧には、この設定は出ない（子の設定は、親に影響しない）ので、祖先や、無関係なフォルダの取得では、判定しない。
+ *     （特に削除は、祖先の一覧に「無い」のは当然なので、判定すると、誤って収束と見なす）
  */
 export type PendingChange = {
   /** `${type}:${collaborationId}:${at}`。メモを区別するための文字列 */
@@ -106,7 +111,7 @@ export type ReconcileCheckResult = {
  *              （ただし、変更後のロールが、記録の時点の本物のロールと同じなら、一覧の値では判定しない）
  *   削除       一度は一覧に出て（hasAppeared）、いまは「無い」
  *
- * 「この一覧が、判定の対象のフォルダのものか」は、ここでは見ない。
+ * 「この一覧が、判定の対象のフォルダ（継承元か、その子孫）のものか」は、ここでは見ない。
  * 呼び出し側（reconcilePendingMutations）が、判定してから、この関数を呼ぶ。
  */
 export const evaluateMutationConvergence = (
@@ -158,6 +163,8 @@ export type ReconcilePendingMutationsParams = {
   pendingChanges: PendingChange[];
   /** 取得したフォルダの ID */
   fetchedFolderId: string;
+  /** 取得したフォルダの祖先の ID（取得したフォルダが、メモの継承元の子孫かを、判定するために使う） */
+  fetchedAncestorIds: string[];
   /** 取得した一覧（Box が返した、そのままの行） */
   items: GetFolderCollaborationsResponse[];
   /** いまの時刻（ミリ秒）。期限切れの判定に使う。関数の中で時刻を取らず、呼び出し側から渡す */
@@ -169,6 +176,11 @@ export type ReconcilePendingMutationsParams = {
 export type ReconcilePendingMutationsResult = {
   /** 引き続き保持するメモ */
   pendingChanges: PendingChange[];
+  /**
+   * この取得で、追いついたと判定して、捨てたメモ。
+   * 呼び出し側は、手元に残っている古い一覧にも、この変更を反映する（捨てた後、古い一覧が、補正なしで見えないように）。
+   */
+  convergedChanges: PendingChange[];
   /** 期限切れで、追いついたか確認できないまま、捨てたメモ（記録用。利用者への警告には使わない） */
   expiredChanges: PendingChange[];
 };
@@ -176,11 +188,11 @@ export type ReconcilePendingMutationsResult = {
 /**
  * 一覧を取得するたびに呼び、全メモを整理する。メモごとに、次の順で処理する。
  *
- *   1. 取得したフォルダが、メモの folderId と同じなら、追いついたかを判定する。
- *      追いついていれば、メモを捨てる（もう補正は要らない）。
+ *   1. 取得したフォルダが、メモの folderId（継承元）と同じか、その子孫なら、追いついたかを判定する。
+ *      追いついていれば、メモを捨てる（もう補正は要らない。convergedChanges に入れる）。
  *      追いついていなければ、次へ（削除の hasAppeared は、ここで更新する）。
- *      ※ 取得したフォルダが別のフォルダ（子孫を含む）なら、判定しない。
- *        子孫の一覧が追いついても、継承元の一覧が追いついたとは限らないため。
+ *      ※ 取得したフォルダが、継承元の祖先や、無関係なフォルダなら、判定しない。
+ *        そのフォルダの一覧には、この設定が、出ないため（「無い」ことは、追いついた証拠にならない）。
  *   2. 追いついておらず、記録から ttlMs 以上たっていれば、黙って捨てる（expiredChanges に入れる）。
  *      この判定は、取得したフォルダと無関係に行う。
  *   3. それ以外は、保持する。
@@ -191,24 +203,29 @@ export type ReconcilePendingMutationsResult = {
 export const reconcilePendingMutations = ({
   pendingChanges,
   fetchedFolderId,
+  fetchedAncestorIds,
   items,
   now,
   ttlMs = PENDING_TTL_MS,
 }: ReconcilePendingMutationsParams): ReconcilePendingMutationsResult => {
   const kept: PendingChange[] = [];
+  const converged: PendingChange[] = [];
   const expired: PendingChange[] = [];
 
   for (const mutation of pendingChanges) {
     let current = mutation;
 
-    // 1. 取得したフォルダが、このメモの継承元のフォルダなら、追いついたかを判定する
-    if (mutation.folderId === fetchedFolderId) {
-      const { converged, nextMutation } = evaluateMutationConvergence(
-        mutation,
-        items,
-      );
-      if (converged) continue; // 追いついた。保持も、期限切れの記録もせず、捨てる
-      current = nextMutation; // 追いついていない。更新があれば（hasAppeared）、持ち越す
+    // 1. 取得したフォルダが、このメモの継承元のフォルダか、その子孫なら、追いついたかを判定する
+    const judgeable =
+      mutation.folderId === fetchedFolderId ||
+      fetchedAncestorIds.includes(mutation.folderId);
+    if (judgeable) {
+      const result = evaluateMutationConvergence(mutation, items);
+      if (result.converged) {
+        converged.push(mutation); // 追いついた。保持も、期限切れの記録もせず、捨てる
+        continue;
+      }
+      current = result.nextMutation; // 追いついていない。更新があれば（hasAppeared）、持ち越す
     }
 
     // 2. 期限切れなら、黙って捨てる。3. そうでなければ、保持する
@@ -219,7 +236,11 @@ export const reconcilePendingMutations = ({
     }
   }
 
-  return { pendingChanges: kept, expiredChanges: expired };
+  return {
+    pendingChanges: kept,
+    convergedChanges: converged,
+    expiredChanges: expired,
+  };
 };
 
 /**
@@ -299,4 +320,26 @@ export const getAncestorIds = (
   ids.add(rootFolderId);
   ids.delete(folder.id);
   return [...ids];
+};
+
+/**
+ * folderId のフォルダの、祖先の ID を、領域の情報から求める。
+ * 表示用の一覧の selector と、一覧の取得の reducer（追いついたかの判定）で、同じ求め方を使うための関数。
+ *
+ * - 領域（rootFolderId）が未設定なら、祖先なし。
+ * - 領域の現在のフォルダ（currentFolder）が、folderId と同じなら、その path_collection から作る。
+ * - 違うとき（切り替わりの途中など）は、祖先を知らないので、領域のルートだけにする。
+ */
+export const resolveAncestorIds = (
+  folderId: string,
+  rootFolderId: string | undefined,
+  currentFolder:
+    | { id: string; pathCollection?: { entries: { id: string }[] } }
+    | undefined,
+): string[] => {
+  if (!rootFolderId) return [];
+  return getAncestorIds(
+    currentFolder?.id === folderId ? currentFolder : { id: folderId },
+    rootFolderId,
+  );
 };

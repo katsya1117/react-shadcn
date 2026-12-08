@@ -466,6 +466,28 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
       expect(viewOf(store, "f-unloaded")).toBeUndefined();
     });
 
+    it("設定元（folderId）は、応答の行の item.id から取る（引数のフォルダと違っていても、設定が付くフォルダを使う）", async () => {
+      jest
+        .spyOn(BoxApi.prototype, "createCollaborations")
+        .mockResolvedValue({ data: row("c-new", "viewer", "f1") } as never);
+      const store = makeStore();
+
+      await store.dispatch(createCollaborations({ folderId: "f2", role: "viewer" }));
+
+      expect(pendingOf(store)).toMatchObject([{ type: "create", folderId: "f1" }]);
+    });
+
+    it("応答の行に item が無ければ、追加を実行したフォルダを、設定元にする", async () => {
+      jest
+        .spyOn(BoxApi.prototype, "createCollaborations")
+        .mockResolvedValue({ data: { id: "c-new", role: "viewer" } } as never);
+      const store = makeStore();
+
+      await store.dispatch(createCollaborations({ folderId: "f1", role: "viewer" }));
+
+      expect(pendingOf(store)).toMatchObject([{ type: "create", folderId: "f1" }]);
+    });
+
     it("応答に ID が無ければ、記録しない", async () => {
       jest
         .spyOn(BoxApi.prototype, "createCollaborations")
@@ -535,6 +557,22 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
         { type: "delete", folderId: "f1", collaborationId: "c-new", hasAppeared: false },
       ]);
       expect(viewOf(store, "f1")?.map((r) => r.id)).toEqual(["c1", "c-inherited"]);
+    });
+
+    it("[C-10] 一覧の行に item.id が無く、設定元が分からないときは、一覧のフォルダで代用せず、記録しない", async () => {
+      jest.spyOn(BoxApi.prototype, "deleteCollaborations").mockResolvedValue({ data: undefined } as never);
+      const store = configureStore({ reducer: { ss: ssSliceReducer } });
+      store.dispatch(
+        getFolderCollaborations.fulfilled(
+          { folderId: "f2", data: [{ id: "c-x", role: "viewer" } as never], fetchedAt: Date.now() },
+          "r",
+          "f2",
+        ),
+      );
+
+      await store.dispatch(deleteCollaborations({ collaborationId: "c-x" }));
+
+      expect(store.getState().ss.pendingChanges).toEqual([]);
     });
 
     it("[C-10] 継承元が分からない行（どの一覧にも、メモにも無い）は、記録しない", async () => {

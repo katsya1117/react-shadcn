@@ -16,8 +16,8 @@ import type {
 } from "@/api";
 import {
   applyPendingChanges,
-  getAncestorIds,
   reconcilePendingMutations,
+  resolveAncestorIds,
   type PendingChange,
 } from "@/redux/slices/ssPendingChanges";
 import type { SliceError } from "@/redux/common/error";
@@ -217,14 +217,41 @@ const ssSlice = createSlice({
         // 本物の一覧は、加工せず、そのまま保存する
         entry.items = data;
         entry.status = "succeeded";
-        // 保留した変更のうち、この一覧に追いついたものを外し、期限切れのものを捨てる
-        const { pendingChanges, expiredChanges } = reconcilePendingMutations({
-          pendingChanges: state.pendingChanges,
-          fetchedFolderId: folderId,
-          items: data,
-          now: fetchedAt,
-        });
+        // 保留した変更のうち、この一覧に追いついたものを外し、期限切れのものを捨てる。
+        // 取得したフォルダが、変更の継承元か、その子孫なら、追いついたかを判定する（祖先は、selector と同じ求め方）。
+        const rootFolderId = state.currentCenter?.rootFolderId;
+        const { pendingChanges, convergedChanges, expiredChanges } =
+          reconcilePendingMutations({
+            pendingChanges: state.pendingChanges,
+            fetchedFolderId: folderId,
+            fetchedAncestorIds: resolveAncestorIds(
+              folderId,
+              rootFolderId,
+              rootFolderId
+                ? state.currentFolderByRootId[rootFolderId]
+                : undefined,
+            ),
+            items: data,
+            now: fetchedAt,
+          });
         state.pendingChanges = pendingChanges;
+
+        // 追いついたと判定して捨てた変更を、手元に残っている、他のフォルダの古い一覧にも、反映しておく。
+        // 反映しないと、メモを捨てた後、その古い一覧（削除した人を含むなど）が、補正なしで、見えてしまう。
+        // （Box は、追いついているので、本物の一覧を、その状態に合わせるのは、正しい更新）
+        //   削除、ロール変更: 行の ID で、すべての一覧に反映する（継承行は、同じ ID で入っている）。
+        //   追加: 継承元のフォルダの一覧にだけ足す（子孫の一覧は、どれが子孫か、ここでは分からない）。
+        for (const change of convergedChanges) {
+          for (const [otherFolderId, otherEntry] of Object.entries(
+            state.collaborationsByFolderId,
+          )) {
+            if (!otherEntry.items) continue;
+            if (change.type === "create" && otherFolderId !== change.folderId) {
+              continue;
+            }
+            otherEntry.items = applyPendingChanges(otherEntry.items, [change]);
+          }
+        }
         if (expiredChanges.length > 0) {
           console.debug(
             "[ss] 追いついたか確認できないまま、保留した変更を捨てました",
@@ -252,10 +279,11 @@ const ssSlice = createSlice({
       })
       .addCase(createCollaborations.fulfilled, (state, action) => {
         state.isLoading = false;
-        const { folderId } = action.meta.arg;
         const created = action.payload;
         // ID が無いと、追いついたかを判定できないので、記録しない
         if (!created?.id) return;
+        // 追加先のフォルダ（設定が付くフォルダ）。応答の item.id を使う（無ければ、追加を実行した、フォルダ）
+        const folderId = created.item?.id ?? action.meta.arg.folderId;
         const at = Date.now();
         state.pendingChanges.push({
           id: `create:${created.id}:${at}`,
@@ -287,20 +315,20 @@ const ssSlice = createSlice({
 
         // ① 本物の一覧にあれば、その行の item.id が、設定を行ったフォルダ（継承元）。
         //    継承行は item が親を指すので、子フォルダの画面から削除する場合も、親になる。
+        //    行に item.id が無いときは、継承元が分からないので、一覧のフォルダで代用せず、記録しない。
         let folderId: string | undefined;
-        for (const [fetchedFolderId, entry] of Object.entries(
-          state.collaborationsByFolderId,
-        )) {
+        let hasAppeared = false;
+        for (const entry of Object.values(state.collaborationsByFolderId)) {
           const row = entry.items?.find((r) => r.id === collaborationId);
           if (row) {
-            folderId = row.item?.id ?? fetchedFolderId;
+            hasAppeared = true;
+            folderId = row.item?.id;
             break;
           }
         }
-        const hasAppeared = folderId !== undefined;
 
         // ② 本物の一覧に無ければ、追加した直後で、まだ出ていない行。保留した追加のメモの folderId が継承元。
-        if (folderId === undefined) {
+        if (!hasAppeared) {
           folderId = state.pendingChanges.find(
             (m) => m.type === "create" && m.row.id === collaborationId,
           )?.folderId;
@@ -411,14 +439,11 @@ const collaborationRowsSelector = (folderId: string) =>
     if (!items) return undefined;
 
     const rootFolderId = state.currentCenter?.rootFolderId;
-    let ancestorIds: string[] = [];
-    if (rootFolderId) {
-      const currentFolder = state.currentFolderByRootId[rootFolderId];
-      ancestorIds = getAncestorIds(
-        currentFolder?.id === folderId ? currentFolder : { id: folderId },
-        rootFolderId,
-      );
-    }
+    const ancestorIds = resolveAncestorIds(
+      folderId,
+      rootFolderId,
+      rootFolderId ? state.currentFolderByRootId[rootFolderId] : undefined,
+    );
     const relevantFolderIds = [folderId, ...ancestorIds];
 
     const relevantMutations = state.pendingChanges.filter((mutation) =>

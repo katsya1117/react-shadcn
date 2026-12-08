@@ -4,6 +4,7 @@ import {
   applyPendingChanges,
   evaluateMutationConvergence,
   getAncestorIds,
+  resolveAncestorIds,
   reconcilePendingMutations,
   type PendingChange,
 } from "@/redux/slices/ssPendingChanges";
@@ -112,22 +113,25 @@ describe("evaluateMutationConvergence", () => {
 });
 
 describe("reconcilePendingMutations", () => {
-  const base = { now: NOW + 1000 };
+  // 取得したフォルダ A（祖先なし）を、基本にする
+  const base = { now: NOW + 1000, fetchedAncestorIds: [] as string[] };
+  const empty = { pendingChanges: [], convergedChanges: [], expiredChanges: [] };
 
   it("メモが無ければ、何も返さない", () => {
     expect(
       reconcilePendingMutations({ ...base, pendingChanges: [], fetchedFolderId: "A", items: [] }),
-    ).toEqual({ pendingChanges: [], expiredChanges: [] });
+    ).toEqual(empty);
   });
 
-  it("取得したフォルダが、メモの folderId と同じで、追いついていれば、捨てる", () => {
+  it("取得したフォルダが、メモの folderId と同じで、追いついていれば、捨てる（convergedChanges に入る。期限切れには入らない）", () => {
+    const mutation = del("c1");
     const result = reconcilePendingMutations({
       ...base,
-      pendingChanges: [del("c1")],
+      pendingChanges: [mutation],
       fetchedFolderId: "A",
       items: [row("c2")],
     });
-    expect(result).toEqual({ pendingChanges: [], expiredChanges: [] });
+    expect(result).toEqual({ ...empty, convergedChanges: [mutation] });
   });
 
   it("追いついていなければ、保持する", () => {
@@ -139,6 +143,7 @@ describe("reconcilePendingMutations", () => {
       items: [row("c1")],
     });
     expect(result.pendingChanges).toEqual([mutation]);
+    expect(result.convergedChanges).toEqual([]);
     expect(result.expiredChanges).toEqual([]);
   });
 
@@ -152,15 +157,81 @@ describe("reconcilePendingMutations", () => {
     expect(result.pendingChanges).toEqual([del("c1", { hasAppeared: true })]);
   });
 
-  it("子孫のフォルダの取得では、判定しない（行が無くても、収束と見なさない）", () => {
-    const mutation = del("c1", { folderId: "A" });
-    const result = reconcilePendingMutations({
-      ...base,
-      pendingChanges: [mutation],
-      fetchedFolderId: "B",
-      items: [],
+  describe("取得したフォルダと、メモの継承元（folderId）の関係", () => {
+    it("継承元の子孫の取得でも、追いついていれば、捨てる（継承行は、子孫の一覧にも、同じ ID で入るため）", () => {
+      const mutation = del("c1", { folderId: "A" });
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [mutation],
+        fetchedFolderId: "B",
+        fetchedAncestorIds: ["root", "A"],
+        items: [row("c2")],
+      });
+      expect(result.convergedChanges).toEqual([mutation]);
+      expect(result.pendingChanges).toEqual([]);
     });
-    expect(result.pendingChanges).toEqual([mutation]);
+
+    it("継承元の子孫の取得で、まだ行が残っていれば、保持する", () => {
+      const mutation = del("c1", { folderId: "A" });
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [mutation],
+        fetchedFolderId: "B",
+        fetchedAncestorIds: ["A"],
+        items: [row("c1")],
+      });
+      expect(result.pendingChanges).toEqual([mutation]);
+    });
+
+    it("子孫の一覧で、行が見えたら、削除の hasAppeared を true にする", () => {
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [del("c1", { folderId: "A", hasAppeared: false })],
+        fetchedFolderId: "B",
+        fetchedAncestorIds: ["A"],
+        items: [row("c1")],
+      });
+      expect(result.pendingChanges).toEqual([del("c1", { folderId: "A", hasAppeared: true })]);
+    });
+
+    it("継承元の祖先の取得では、判定しない（その一覧に、子の設定は出ないので、行が無くても、収束と見なさない）", () => {
+      const mutation = del("c1", { folderId: "B" }); // 子 B の設定の削除
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [mutation],
+        fetchedFolderId: "A", // 親 A を取得（B の祖先）
+        fetchedAncestorIds: ["root"],
+        items: [],
+      });
+      expect(result.pendingChanges).toEqual([mutation]);
+      expect(result.convergedChanges).toEqual([]);
+    });
+
+    it("無関係なフォルダの取得では、判定しない", () => {
+      const mutation = del("c1", { folderId: "A" });
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [mutation],
+        fetchedFolderId: "X",
+        fetchedAncestorIds: ["root"],
+        items: [],
+      });
+      expect(result.pendingChanges).toEqual([mutation]);
+    });
+
+    it("追加とロール変更も、子孫の取得で、追いついたと判定する", () => {
+      const create = crt("c9", { folderId: "A" });
+      const update = upd("c1", "editor", { folderId: "A" });
+      const result = reconcilePendingMutations({
+        ...base,
+        pendingChanges: [create, update],
+        fetchedFolderId: "B",
+        fetchedAncestorIds: ["A"],
+        items: [row("c9"), row("c1", "editor")],
+      });
+      expect(result.convergedChanges).toEqual([create, update]);
+      expect(result.pendingChanges).toEqual([]);
+    });
   });
 
   it("期限を過ぎて、追いついていなければ、黙って捨てる（expiredChanges に入れる）", () => {
@@ -168,10 +239,11 @@ describe("reconcilePendingMutations", () => {
     const result = reconcilePendingMutations({
       pendingChanges: [mutation],
       fetchedFolderId: "A",
+      fetchedAncestorIds: [],
       items: [row("c1")],
       now: NOW + PENDING_TTL_MS,
     });
-    expect(result).toEqual({ pendingChanges: [], expiredChanges: [mutation] });
+    expect(result).toEqual({ ...empty, expiredChanges: [mutation] });
   });
 
   it("期限の直前は、まだ保持する", () => {
@@ -179,6 +251,7 @@ describe("reconcilePendingMutations", () => {
     const result = reconcilePendingMutations({
       pendingChanges: [mutation],
       fetchedFolderId: "A",
+      fetchedAncestorIds: [],
       items: [row("c1")],
       now: NOW + PENDING_TTL_MS - 1,
     });
@@ -187,13 +260,15 @@ describe("reconcilePendingMutations", () => {
   });
 
   it("期限を過ぎていても、同じ取得で追いついていれば、期限切れにしない", () => {
+    const mutation = del("c1");
     const result = reconcilePendingMutations({
-      pendingChanges: [del("c1")],
+      pendingChanges: [mutation],
       fetchedFolderId: "A",
+      fetchedAncestorIds: [],
       items: [],
       now: NOW + PENDING_TTL_MS + 1,
     });
-    expect(result).toEqual({ pendingChanges: [], expiredChanges: [] });
+    expect(result).toEqual({ ...empty, convergedChanges: [mutation] });
   });
 
   it("無関係なフォルダの取得でも、期限切れは捨てる", () => {
@@ -201,6 +276,7 @@ describe("reconcilePendingMutations", () => {
     const result = reconcilePendingMutations({
       pendingChanges: [mutation],
       fetchedFolderId: "X",
+      fetchedAncestorIds: [],
       items: [],
       now: NOW + PENDING_TTL_MS,
     });
@@ -211,6 +287,7 @@ describe("reconcilePendingMutations", () => {
     const result = reconcilePendingMutations({
       pendingChanges: [del("c1")],
       fetchedFolderId: "A",
+      fetchedAncestorIds: [],
       items: [row("c1")],
       now: NOW + 10,
       ttlMs: 10,
@@ -228,6 +305,32 @@ describe("reconcilePendingMutations", () => {
     });
     // c1 の削除: 追いついた（捨てる）／ c2 のロール変更: 未収束（保持）／ c9 の追加: 追いついた（捨てる）
     expect(result.pendingChanges).toEqual([kept]);
+    expect(result.convergedChanges).toHaveLength(2);
+  });
+});
+
+describe("resolveAncestorIds", () => {
+  it("領域（ルート）が未設定なら、祖先なし", () => {
+    expect(resolveAncestorIds("B", undefined, { id: "B" })).toEqual([]);
+  });
+
+  it("領域の現在のフォルダが、同じフォルダなら、その path_collection とルートから作る", () => {
+    expect(
+      resolveAncestorIds("B", "root", {
+        id: "B",
+        pathCollection: { entries: [{ id: "root" }, { id: "A" }] },
+      }).sort(),
+    ).toEqual(["A", "root"]);
+  });
+
+  it("現在のフォルダが、違うフォルダ（切り替わりの途中など）なら、ルートだけ", () => {
+    expect(
+      resolveAncestorIds("B", "root", {
+        id: "C",
+        pathCollection: { entries: [{ id: "A" }] },
+      }),
+    ).toEqual(["root"]);
+    expect(resolveAncestorIds("B", "root", undefined)).toEqual(["root"]);
   });
 });
 

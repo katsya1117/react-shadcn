@@ -24,6 +24,7 @@ import { configureStore } from "@reduxjs/toolkit";
 
 import { BoxApi } from "@/api";
 import type { GetFolderCollaborationsResponse } from "@/api";
+import { findDuplicateCollaboration } from "@/pages/ssHelpers";
 import {
   createCollaborations,
   deleteCollaborations,
@@ -298,11 +299,10 @@ export class 画面操作 {
   // ----- 操作 -----
 
   /**
-   * フォルダを開く。
-   * 実際の画面と同じ順に、(1) 現在のフォルダを、祖先の情報（path_collection）つきで、Redux に保存し、
-   * (2) Box から、そのフォルダの一覧を取得する。
+   * フォルダを表示する（一覧は、取得せず、すでに手元にある内容を表示する）。
+   * 現在のフォルダを、祖先の情報（path_collection）つきで、Redux に保存するだけ。
    */
-  async フォルダを開く(folderId: string) {
+  フォルダを表示する(folderId: string) {
     this.現在のフォルダ = folderId;
     this.store.dispatch(
       ssActions.setCurrentFolder({
@@ -318,6 +318,15 @@ export class 画面操作 {
         },
       }),
     );
+  }
+
+  /**
+   * フォルダを開く。
+   * 実際の画面と同じ順に、(1) 現在のフォルダを、祖先の情報（path_collection）つきで、Redux に保存し、
+   * (2) Box から、そのフォルダの一覧を取得する。
+   */
+  async フォルダを開く(folderId: string) {
+    this.フォルダを表示する(folderId);
     return this.store.dispatch(getFolderCollaborations(folderId));
   }
 
@@ -380,6 +389,17 @@ export class 画面操作 {
     return this.一覧()
       .map((row) => row.名前)
       .sort();
+  }
+
+  /**
+   * 追加の前に、画面の一覧（保留した変更を重ねたもの）で、重複と判定されるか。
+   * 実際の画面（useCollaboratorActions.add）と同じ判定（findDuplicateCollaboration）を、同じ一覧に対して行う。
+   * 一覧が未取得なら、判定しない（false）。
+   */
+  重複と判定されるか(人: 人): boolean {
+    const rows = this.表示用の行();
+    if (!rows) return false;
+    return findDuplicateCollaboration(rows, 人.id, "user") !== undefined;
   }
 
   ロール(名前: string) {
