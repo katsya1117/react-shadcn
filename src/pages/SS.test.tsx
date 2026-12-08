@@ -252,12 +252,10 @@ describe("SS: 管理者のゲート", () => {
   it("管理者でないときは、SSContent を作らず、ShareArea へ戻し、復元用の保存状態を破棄して通知する", async () => {
     mockGate("denied");
     const { store } = makeStore({
-      currentFolderByRootId: {
-        [VALID_ROOT_FOLDER_ID]: { id: "child-1", name: "child" },
-      },
-      folderHistoryByRootId: {
-        [VALID_ROOT_FOLDER_ID]: [VALID_ROOT_FOLDER_ID, "child-1"],
-      },
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      currentFolder: { id: "child-1", name: "child" },
+      folderHistory: [VALID_ROOT_FOLDER_ID, "child-1"],
+      historyIndex: 1,
     } as any);
 
     expect(screen.queryByTestId("collaboration-panel")).not.toBeInTheDocument();
@@ -269,8 +267,9 @@ describe("SS: 管理者のゲート", () => {
       );
     });
     const ss = (store.getState() as any).ss;
-    expect(ss.currentFolderByRootId[VALID_ROOT_FOLDER_ID]).toBeUndefined();
-    expect(ss.folderHistoryByRootId[VALID_ROOT_FOLDER_ID]).toBeUndefined();
+    expect(ss.currentCenter).toBeUndefined();
+    expect(ss.currentFolder).toBeUndefined();
+    expect(ss.folderHistory).toEqual([]);
   });
 });
 
@@ -833,10 +832,9 @@ describe("追加ブランチカバレッジ", () => {
 
   it("initialHistory: history[0] !== rootFolderId のとき並べ替える（line 218）", async () => {
     makeStore({
-      folderHistoryByRootId: {
-        [VALID_ROOT_FOLDER_ID]: ["other-folder", VALID_ROOT_FOLDER_ID],
-      },
-    });
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      folderHistory: ["other-folder", VALID_ROOT_FOLDER_ID],
+    } as any);
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -844,8 +842,9 @@ describe("追加ブランチカバレッジ", () => {
 
   it("initialHistory: 空 history のとき rootFolderId を先頭に追加（line 218）", async () => {
     makeStore({
-      folderHistoryByRootId: { [VALID_ROOT_FOLDER_ID]: [] },
-    });
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      folderHistory: [],
+    } as any);
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -943,11 +942,35 @@ describe("追加ブランチカバレッジ", () => {
       pathCollection: { entries: [] },
     };
     makeStore({
-      currentFolderByRootId: { [VALID_ROOT_FOLDER_ID]: savedFolder },
-    });
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      currentFolder: savedFolder,
+    } as any);
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
+    // 同じ領域に戻ったので、前回のフォルダから、再開する
+    const calls = (useFolderNavigation as any).mock.calls as Array<[{ restoreTargetId?: string }]>;
+    expect(calls.some(([arg]) => arg.restoreTargetId === "child-saved")).toBe(true);
+  });
+
+  it("[H-08] 別の領域の復元用の状態が、残っていても、この領域には、ルートから入る（前の領域の記憶を使わない）", async () => {
+    makeStore({
+      currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
+      currentFolder: { id: "other-child", name: "other-child", pathCollection: { entries: [] } },
+      folderHistory: ["other-root", "other-child"],
+      historyIndex: 1,
+    } as any);
+    await waitFor(() => {
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
+    });
+    const calls = (useFolderNavigation as any).mock.calls as Array<
+      [{ restoreTargetId?: string; initialFolder: { id: string }; savedHistory: string[] }]
+    >;
+    expect(calls.length).toBeGreaterThan(0);
+    // 復元先は無く、ルートから始まり、前の領域の履歴も使わない
+    expect(calls.every(([arg]) => arg.restoreTargetId === undefined)).toBe(true);
+    expect(calls.every(([arg]) => arg.initialFolder.id === VALID_ROOT_FOLDER_ID)).toBe(true);
+    expect(calls.every(([arg]) => !arg.savedHistory.includes("other-child"))).toBe(true);
   });
 
   it("buildPath: pathCollection が undefined のとき entries フォールバック [] を使う（line 64）", async () => {

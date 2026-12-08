@@ -125,9 +125,11 @@ interface SSState {
   // 自分が成功させた変更で、Box の一覧が、まだ追いついていないもの（記録した順）。
   // 表示するとき、本物の一覧に重ねる。メモリのみ（再読み込みで消える）。
   pendingChanges: PendingChange[];
-  currentFolderByRootId: Record<string, FolderInfo | undefined>;
-  folderHistoryByRootId: Record<string, string[]>;
-  historyIndexByRootId: Record<string, number>;
+  // 画面を離れて戻ったときに、前回の場所から再開する（復元）ための、現在の領域（currentCenter）の状態。
+  // 持つのは、現在の領域の分だけ。別の領域に切り替わる（setCurrentCenter）と、破棄する（その領域は、ルートから始める）。
+  currentFolder?: FolderInfo;
+  folderHistory: string[];
+  historyIndex: number;
   // slice 共通の、読み込み中フラグと、直近のエラー（取得のたびに更新する）。
   // フォルダごとの状態は、collaborationsByFolderId の status と error を使う。
   isLoading: boolean;
@@ -138,9 +140,9 @@ const initialState: SSState = {
   currentCenter: undefined,
   collaborationsByFolderId: {},
   pendingChanges: [],
-  currentFolderByRootId: {},
-  folderHistoryByRootId: {},
-  historyIndexByRootId: {},
+  currentFolder: undefined,
+  folderHistory: [],
+  historyIndex: 0,
   isLoading: false,
   error: initialSliceError,
 };
@@ -159,37 +161,46 @@ const ssSlice = createSlice({
   name: sliceName,
   initialState,
   reducers: {
+    /**
+     * いま操作する領域を保存する。
+     * 別の領域に切り替わるときは、前の領域の、現在のフォルダと履歴を破棄する
+     * （別の領域には、ルートから入る。前の領域の記憶を、新しい領域の復元に、使わない）。
+     */
     setCurrentCenter: (state, action: PayloadAction<CurrentCenter>) => {
+      if (state.currentCenter?.rootFolderId !== action.payload.rootFolderId) {
+        state.currentFolder = undefined;
+        state.folderHistory = [];
+        state.historyIndex = 0;
+      }
       state.currentCenter = action.payload;
     },
-    clearCurrentCenter: (state) => {
+    /**
+     * 領域 rootFolderId が、いま操作している領域なら、その領域と、復元の状態（現在のフォルダ、履歴）を、すべて破棄する。
+     * 保存されているのが、別の領域のものなら、何もしない（その領域の記録は、そもそも、無い）。
+     */
+    clearCurrentCenter: (state, action: PayloadAction<string>) => {
+      if (state.currentCenter?.rootFolderId !== action.payload) return;
       state.currentCenter = undefined;
+      state.currentFolder = undefined;
+      state.folderHistory = [];
+      state.historyIndex = 0;
     },
-    setCurrentFolder: (
-      state,
-      action: PayloadAction<{ rootFolderId: string; folder: FolderInfo }>,
-    ) => {
-      const { rootFolderId, folder } = action.payload;
-      state.currentFolderByRootId[rootFolderId] = folder;
+    setCurrentFolder: (state, action: PayloadAction<FolderInfo>) => {
+      state.currentFolder = action.payload;
     },
     setFolderHistory: (
       state,
-      action: PayloadAction<{
-        rootFolderId: string;
-        history: string[];
-        index: number;
-      }>,
+      action: PayloadAction<{ history: string[]; index: number }>,
     ) => {
-      const { rootFolderId, history, index } = action.payload;
-      state.folderHistoryByRootId[rootFolderId] = history;
-      state.historyIndexByRootId[rootFolderId] = index;
+      state.folderHistory = action.payload.history;
+      state.historyIndex = action.payload.index;
     },
-    clearCurrentFolder: (state, action: PayloadAction<string>) => {
-      delete state.currentFolderByRootId[action.payload];
+    clearCurrentFolder: (state) => {
+      state.currentFolder = undefined;
     },
-    clearFolderHistory: (state, action: PayloadAction<string>) => {
-      delete state.folderHistoryByRootId[action.payload];
-      delete state.historyIndexByRootId[action.payload];
+    clearFolderHistory: (state) => {
+      state.folderHistory = [];
+      state.historyIndex = 0;
     },
   },
   extraReducers: (builder) => {
@@ -227,9 +238,7 @@ const ssSlice = createSlice({
             fetchedAncestorIds: resolveAncestorIds(
               folderId,
               rootFolderId,
-              rootFolderId
-                ? state.currentFolderByRootId[rootFolderId]
-                : undefined,
+              state.currentFolder,
             ),
             items: data,
             now: fetchedAt,
@@ -411,12 +420,9 @@ export const ssActions = ssSlice.actions;
 
 const ssRootSelector = (state: AppRootState) => state.ss;
 
-/** 領域（ルート）ごとの、現在のフォルダ（フォルダに入るたびに、フックが保存する） */
-const currentFolderSelector = (rootFolderId: string) =>
-  createSelector(
-    ssRootSelector,
-    (state) => state.currentFolderByRootId[rootFolderId],
-  );
+/** 現在の領域の、現在のフォルダ（フォルダに入るたびに、フックが保存する） */
+const currentFolderSelector = () =>
+  createSelector(ssRootSelector, (state) => state.currentFolder);
 
 /**
  * 表示用の一覧（本物の一覧に、保留した変更を重ねたもの）。一覧が未取得なら undefined。
@@ -424,7 +430,7 @@ const currentFolderSelector = (rootFolderId: string) =>
  *
  * 次の順で、作る。
  *   1. relevantFolderIds: 表示するフォルダ自身と、その祖先の ID。
- *      祖先は、currentCenter のルートフォルダ ID と、領域の現在のフォルダ（フォルダに入るたびに、フックが
+ *      祖先は、currentCenter のルートフォルダ ID と、現在のフォルダ（フォルダに入るたびに、フックが
  *      Redux に保存する）の path_collection から作る。
  *      領域が未設定なら、祖先なし。現在のフォルダが folderId と違うとき（切り替わりの途中など）は、
  *      祖先を知らないので、領域のルートだけにする。
@@ -442,7 +448,7 @@ const collaborationRowsSelector = (folderId: string) =>
     const ancestorIds = resolveAncestorIds(
       folderId,
       rootFolderId,
-      rootFolderId ? state.currentFolderByRootId[rootFolderId] : undefined,
+      state.currentFolder,
     );
     const relevantFolderIds = [folderId, ...ancestorIds];
 
@@ -465,16 +471,10 @@ export const ssSelector = {
       (state) => state.collaborationsByFolderId[folderId]?.status ?? "idle",
     ),
   currentFolderSelector,
-  folderHistorySelector: (rootFolderId: string) =>
-    createSelector(
-      ssRootSelector,
-      (state) => state.folderHistoryByRootId[rootFolderId] ?? [rootFolderId],
-    ),
-  historyIndexSelector: (rootFolderId: string) =>
-    createSelector(
-      ssRootSelector,
-      (state) => state.historyIndexByRootId[rootFolderId] ?? 0,
-    ),
+  folderHistorySelector: () =>
+    createSelector(ssRootSelector, (state) => state.folderHistory),
+  historyIndexSelector: () =>
+    createSelector(ssRootSelector, (state) => state.historyIndex),
 };
 
 export const ssSliceReducer = ssSlice.reducer;

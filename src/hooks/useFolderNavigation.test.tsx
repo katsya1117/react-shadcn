@@ -59,9 +59,9 @@ const setupHook = (options: Options = {}) => {
     history: result.current.folderHistory,
     index: result.current.historyIndex,
     isRestoring: result.current.isRestoring,
-    reduxCurrent: store.getState().ss.currentFolderByRootId[ROOT]?.id,
-    reduxHistory: store.getState().ss.folderHistoryByRootId[ROOT],
-    reduxIndex: store.getState().ss.historyIndexByRootId[ROOT],
+    reduxCurrent: store.getState().ss.currentFolder?.id,
+    reduxHistory: store.getState().ss.folderHistory,
+    reduxIndex: store.getState().ss.historyIndex,
   });
 
   return { result, store, dispatchSpy, navigateTo, navigate, goBack, goForward, state };
@@ -456,7 +456,7 @@ describe("useFolderNavigation", () => {
 
       expect(result.current.currentFolder.name).toBe(`name-${ROOT}`);
       expect(result.current.currentFolder.pathCollection?.entries).toHaveLength(1);
-      expect(store.getState().ss.currentFolderByRootId[ROOT]?.name).toBe(`name-${ROOT}`);
+      expect(store.getState().ss.currentFolder?.name).toBe(`name-${ROOT}`);
       expect(state()).toMatchObject({ history: [ROOT], index: 0 });
     });
 
@@ -486,7 +486,7 @@ describe("useFolderNavigation", () => {
       expect(dispatchSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "ss/setFolderHistory",
-          payload: { rootFolderId: ROOT, history: [ROOT, "A"], index: 1 },
+          payload: { history: [ROOT, "A"], index: 1 },
         }),
       );
     });

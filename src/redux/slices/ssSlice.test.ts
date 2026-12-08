@@ -15,108 +15,65 @@ import {
   updateCollaborations,
 } from "./ssSlice";
 
-describe("ssSlice", () => {
-  it("rootFolderId ごとに currentFolder と履歴状態を保持できる", () => {
-    const folder: FolderInfo = {
-      id: "child-folder",
-      name: "child",
-      pathCollection: {
-        entries: [
-          { id: "root-folder", name: "root" },
-          { id: "parent-folder", name: "parent" },
-        ],
-      },
-    };
+describe("ssSlice: 復元用の状態（現在のフォルダ、履歴）", () => {
+  const folder: FolderInfo = {
+    id: "child-folder",
+    name: "child",
+    pathCollection: {
+      entries: [
+        { id: "root-folder", name: "root" },
+        { id: "parent-folder", name: "parent" },
+      ],
+    },
+  };
 
+  it("現在のフォルダと履歴を、現在の領域の分だけ、保持できる", () => {
     const next = ssSliceReducer(
-      ssSliceReducer(
-        undefined,
-        ssActions.setCurrentFolder({ rootFolderId: "root-folder", folder }),
-      ),
+      ssSliceReducer(undefined, ssActions.setCurrentFolder(folder)),
       ssActions.setFolderHistory({
-        rootFolderId: "root-folder",
         history: ["root-folder", "parent-folder", "child-folder"],
         index: 2,
       }),
     );
 
-    expect(next.currentFolderByRootId["root-folder"]).toEqual(folder);
-    expect(next.folderHistoryByRootId["root-folder"]).toEqual([
-      "root-folder",
-      "parent-folder",
-      "child-folder",
-    ]);
-    expect(next.historyIndexByRootId["root-folder"]).toBe(2);
+    expect(next.currentFolder).toEqual(folder);
+    expect(next.folderHistory).toEqual(["root-folder", "parent-folder", "child-folder"]);
+    expect(next.historyIndex).toBe(2);
   });
 
-  it("selectors で root ごとの復元 state を取得できる", () => {
-    const folder: FolderInfo = {
-      id: "root-folder",
-      name: "root",
-      pathCollection: { entries: [] },
-    };
+  it("selectors で、復元用の state を取得できる", () => {
     const sliceState = ssSliceReducer(
-      ssSliceReducer(
-        undefined,
-        ssActions.setCurrentFolder({ rootFolderId: "root-folder", folder }),
-      ),
-      ssActions.setFolderHistory({
-        rootFolderId: "root-folder",
-        history: ["root-folder"],
-        index: 0,
-      }),
+      ssSliceReducer(undefined, ssActions.setCurrentFolder(folder)),
+      ssActions.setFolderHistory({ history: ["root-folder"], index: 0 }),
     );
-    const rootState = { ss: sliceState } as Parameters<
-      ReturnType<typeof ssSelector.currentFolderSelector>
-    >[0];
+    const rootState = { ss: sliceState } as never;
 
-    expect(ssSelector.currentFolderSelector("root-folder")(rootState)).toEqual(
-      folder,
-    );
-    expect(ssSelector.folderHistorySelector("root-folder")(rootState)).toEqual([
-      "root-folder",
-    ]);
-    expect(ssSelector.historyIndexSelector("root-folder")(rootState)).toBe(0);
-  });
-});
-
-describe("ssSlice reducers", () => {
-  it("clearCurrentFolder: 指定 root のフォルダ情報を削除する", () => {
-    const folder: FolderInfo = {
-      id: "f1",
-      name: "folder",
-      pathCollection: { entries: [] },
-    };
-    const withFolder = ssSliceReducer(
-      undefined,
-      ssActions.setCurrentFolder({ rootFolderId: "root", folder }),
-    );
-    expect(withFolder.currentFolderByRootId["root"]).toEqual(folder);
-
-    const cleared = ssSliceReducer(
-      withFolder,
-      ssActions.clearCurrentFolder("root"),
-    );
-    expect(cleared.currentFolderByRootId["root"]).toBeUndefined();
+    expect(ssSelector.currentFolderSelector()(rootState)).toEqual(folder);
+    expect(ssSelector.folderHistorySelector()(rootState)).toEqual(["root-folder"]);
+    expect(ssSelector.historyIndexSelector()(rootState)).toBe(0);
   });
 
-  it("clearFolderHistory: 指定 root の履歴と index を削除する", () => {
+  it("最初は、現在のフォルダなし、履歴は空、位置は 0", () => {
+    const rootState = { ss: ssSliceReducer(undefined, { type: "@@INIT" }) } as never;
+    expect(ssSelector.currentFolderSelector()(rootState)).toBeUndefined();
+    expect(ssSelector.folderHistorySelector()(rootState)).toEqual([]);
+    expect(ssSelector.historyIndexSelector()(rootState)).toBe(0);
+  });
+
+  it("clearCurrentFolder: 現在のフォルダを削除する", () => {
+    const withFolder = ssSliceReducer(undefined, ssActions.setCurrentFolder(folder));
+    const cleared = ssSliceReducer(withFolder, ssActions.clearCurrentFolder());
+    expect(cleared.currentFolder).toBeUndefined();
+  });
+
+  it("clearFolderHistory: 履歴と位置を削除する", () => {
     const withHistory = ssSliceReducer(
       undefined,
-      ssActions.setFolderHistory({
-        rootFolderId: "root",
-        history: ["f1", "f2"],
-        index: 1,
-      }),
+      ssActions.setFolderHistory({ history: ["f1", "f2"], index: 1 }),
     );
-    expect(withHistory.folderHistoryByRootId["root"]).toEqual(["f1", "f2"]);
-
-    const cleared = ssSliceReducer(
-      withHistory,
-      ssActions.clearFolderHistory("root"),
-    );
-    expect(cleared.folderHistoryByRootId["root"]).toBeUndefined();
-    expect(cleared.historyIndexByRootId["root"]).toBeUndefined();
+    const cleared = ssSliceReducer(withHistory, ssActions.clearFolderHistory());
+    expect(cleared.folderHistory).toEqual([]);
+    expect(cleared.historyIndex).toBe(0);
   });
 });
 
@@ -304,16 +261,6 @@ describe("ssSelector デフォルト値", () => {
     expect(ssSelector.collaborationStatusSelector("unknown")(emptyState)).toBe("idle");
   });
 
-  it("folderHistorySelector: 未登録フォルダは [rootFolderId]", () => {
-    expect(ssSelector.folderHistorySelector("my-root")(emptyState)).toEqual([
-      "my-root",
-    ]);
-  });
-
-  it("historyIndexSelector: 未登録フォルダは 0", () => {
-    expect(ssSelector.historyIndexSelector("my-root")(emptyState)).toBe(0);
-  });
-
   it("isLoadingSelector: isLoading を返す", () => {
     const loadingState = {
       ss: ssSliceReducer(undefined, getFolderCollaborations.pending("r", "f")),
@@ -360,10 +307,48 @@ describe("currentCenter（いま操作している領域）", () => {
     expect(state.currentCenter?.rootFolderId).toBe("root2");
   });
 
-  it("clearCurrentCenter: 未設定に戻す", () => {
-    let state = ssSliceReducer(undefined, ssActions.setCurrentCenter(center));
-    state = ssSliceReducer(state, ssActions.clearCurrentCenter());
-    expect(state.currentCenter).toBeUndefined();
+  describe("復元用の状態（現在のフォルダ、履歴）との関係", () => {
+    const folder: FolderInfo = { id: "q3", name: "q3", pathCollection: { entries: [] } };
+    const withRestoreState = () => {
+      let state = ssSliceReducer(undefined, ssActions.setCurrentCenter(center));
+      state = ssSliceReducer(state, ssActions.setCurrentFolder(folder));
+      state = ssSliceReducer(
+        state,
+        ssActions.setFolderHistory({ history: ["root", "q3"], index: 1 }),
+      );
+      return state;
+    };
+
+    it("別の領域に切り替わると、前の領域の、現在のフォルダと履歴を破棄する（新しい領域は、ルートから始める）", () => {
+      const state = ssSliceReducer(
+        withRestoreState(),
+        ssActions.setCurrentCenter({ rootFolderId: "root2", rootFolderName: "ems", label: "EMS事務局" }),
+      );
+      expect(state.currentCenter?.rootFolderId).toBe("root2");
+      expect(state.currentFolder).toBeUndefined();
+      expect(state.folderHistory).toEqual([]);
+      expect(state.historyIndex).toBe(0);
+    });
+
+    it("同じ領域に入り直したときは、復元用の状態を残す（戻ったとき、前回の場所から再開できる）", () => {
+      const state = ssSliceReducer(withRestoreState(), ssActions.setCurrentCenter(center));
+      expect(state.currentFolder).toEqual(folder);
+      expect(state.folderHistory).toEqual(["root", "q3"]);
+      expect(state.historyIndex).toBe(1);
+    });
+
+    it("clearCurrentCenter: その領域が、いま操作している領域なら、領域と、復元用の状態を、すべて破棄する", () => {
+      const state = ssSliceReducer(withRestoreState(), ssActions.clearCurrentCenter("root"));
+      expect(state.currentCenter).toBeUndefined();
+      expect(state.currentFolder).toBeUndefined();
+      expect(state.folderHistory).toEqual([]);
+    });
+
+    it("clearCurrentCenter: 別の領域のものなら、何もしない", () => {
+      const before = withRestoreState();
+      const state = ssSliceReducer(before, ssActions.clearCurrentCenter("other-root"));
+      expect(state).toEqual(before);
+    });
   });
 });
 
@@ -413,12 +398,9 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
   const viewOf = (store: TestStore, folderId: string, ancestorIds: string[] = []) => {
     store.dispatch(
       ssActions.setCurrentFolder({
-        rootFolderId: "root",
-        folder: {
-          id: folderId,
-          name: folderId,
-          pathCollection: { entries: ancestorIds.map((id) => ({ id, name: id })) },
-        },
+        id: folderId,
+        name: folderId,
+        pathCollection: { entries: ancestorIds.map((id) => ({ id, name: id })) },
       }),
     );
     return ssSelector.collaborationRowsSelector(folderId)(store.getState() as never);
@@ -812,12 +794,9 @@ describe("表示用の一覧の selector: 祖先の ID と、関係する保留�
   const openFolder = (store: ReturnType<typeof makeStore>, id: string, ancestorIds: string[]) =>
     store.dispatch(
       ssActions.setCurrentFolder({
-        rootFolderId: "root",
-        folder: {
-          id,
-          name: id,
-          pathCollection: { entries: ancestorIds.map((a) => ({ id: a, name: a })) },
-        },
+        id,
+        name: id,
+        pathCollection: { entries: ancestorIds.map((a) => ({ id: a, name: a })) },
       }),
     );
   const view = (store: ReturnType<typeof makeStore>, folderId: string) =>

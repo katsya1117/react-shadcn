@@ -125,9 +125,9 @@ SS（ルート検証。無効な ID は ShareArea へ。管理者の確認 `useA
 | `currentCenter` | `{ rootFolderId, rootFolderName, label } \| undefined` | いま操作している領域（センター）。ルートフォルダの ID、名前、対応するセンターの表示名（ラベル）。管理者と確認できたとき、SS 画面が `SHARE_AREAS` から引いて保存する。保存が終わってから、`SSContent` を描画する。表示用の一覧の selector が、祖先の ID を作るときに、ルートフォルダの ID を、ここから読む |
 | `collaborationsByFolderId` | `Record<フォルダID, FolderCollaborationEntry>` | フォルダごとの、一覧の取得結果と状態。エントリは、取得を始めたときに作られる（無ければ、未取得） |
 | `pendingChanges` | `PendingChange[]` | 自分が成功させた追加・削除・ロール変更で、Box の一覧が、まだ追いついていないもの（記録した順）。表示のとき、本物の一覧に重ねる。メモリのみ（7.4） |
-| `currentFolderByRootId` | `Record<ルートID, FolderInfo>` | 領域（ルート）ごとの、離脱時の現在フォルダ。復元に使う |
-| `folderHistoryByRootId` | `Record<ルートID, フォルダID[]>` | 領域ごとの履歴 |
-| `historyIndexByRootId` | `Record<ルートID, 数値>` | 領域ごとの履歴上の現在位置 |
+| `currentFolder` | `FolderInfo \| undefined` | 現在の領域の、離脱時の現在フォルダ。復元に使う（`path_collection` つき。表示用の一覧の、祖先の ID にも使う） |
+| `folderHistory` | `フォルダID[]` | 現在の領域の履歴 |
+| `historyIndex` | `数値` | 現在の領域の履歴上の現在位置 |
 | `isLoading` / `error` | `boolean` / `SliceError` | slice 共通の、読み込み中フラグと、直近のエラー（一覧の取得と、追加・削除・ロール変更のたびに更新する）。フォルダごとの一覧の取得状態は、`collaborationsByFolderId` の `status` を使う（変更では、変えない）。失敗の通知は、呼び出し側が、`unwrap()` で受けて、toast で行う |
 
 `FolderCollaborationEntry` の内容:
@@ -138,16 +138,18 @@ SS（ルート検証。無効な ID は ShareArea へ。管理者の確認 `useA
 | `status` | `"idle"｜"loading"｜"succeeded"｜"failed"` | そのフォルダの取得状態。`idle` は、まだ取得を始めていない状態（エントリを作っただけ）。エントリが無いときも、`collaborationStatusSelector` は `"idle"` を返す |
 
 - 取得状態（`status`）は、**フォルダごと**に持つ。複数のフォルダの取得が重なっても、互いの状態を消さない。
-- 領域（ルート）ごとに現在フォルダと履歴を持つため、複数の領域を行き来しても、互いに干渉しない。
+- 復元用の状態（現在フォルダ、履歴）は、**現在の領域（`currentCenter`）の分だけ**持つ。**別の領域に切り替わる（`setCurrentCenter` で、ルートフォルダ ID が変わる）と、破棄する**ので、別の領域には、ルートから入り、前の領域の記憶を使わない。同じ領域に戻る（サイドメニューなどから）ときは、残っているので、復元される。
 - Redux ストアは **永続化されていない**（`redux-persist` なし）。ページの再読み込みで、復元用の状態は失われる。
 
 #### アクション（reducers）
 
 | 名称 | 内容 |
 | --- | --- |
-| `setCurrentFolder` | 領域ごとの現在フォルダを保存 |
-| `setFolderHistory` | 領域ごとの履歴と位置を保存 |
-| `clearCurrentFolder` / `clearFolderHistory` | 領域の現在フォルダ / 履歴を破棄 |
+| `setCurrentCenter` | いま操作する領域を保存する。**別の領域に切り替わるときは、前の領域の、現在フォルダと履歴を破棄する** |
+| `clearCurrentCenter(ルートID)` | その領域が、いま操作している領域なら、領域と、復元用の状態を、すべて破棄する（別の領域のものなら、何もしない）。管理者でないと分かったときに使う |
+| `setCurrentFolder` | 現在フォルダを保存 |
+| `setFolderHistory` | 履歴と位置を保存 |
+| `clearCurrentFolder` / `clearFolderHistory` | 現在フォルダ / 履歴を破棄 |
 
 #### 非同期処理（thunk）
 
@@ -270,6 +272,7 @@ Box SDK のインスタンス（`explorerInstance`）、`show()` 済みか（`ha
 ### 7.2 復元
 
 - 他の画面へ移動し、再び同じ領域の SS 画面へ戻ると、離脱時のフォルダを復元する。
+- 復元できるのは、**直前に開いていた領域だけ**。ShareArea などから、**別の領域に入ると、前の領域の記憶は破棄され、ルートから表示する**（その後、前の領域に入り直しても、ルートから）。
 - 復元中は `isRestoring` が true になり、パスバー、Explorer、右カラムをスケルトン表示にする。
 - 復元の判定・手順の詳細は、[useFolderNavigation 仕様書](./spec-use-folder-navigation.md)の復元の章を参照する。
 - 「ShareArea に戻る」で離れた場合は、現在フォルダと履歴を破棄するため、**復元されない**（次回はルートから表示する）。

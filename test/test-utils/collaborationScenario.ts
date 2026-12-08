@@ -306,15 +306,10 @@ export class 画面操作 {
     this.現在のフォルダ = folderId;
     this.store.dispatch(
       ssActions.setCurrentFolder({
-        rootFolderId: this.領域のルート,
-        folder: {
-          id: folderId,
-          name: folderId,
-          pathCollection: {
-            entries: this.box
-              .祖先(folderId)
-              .map((id) => ({ id, name: id })),
-          },
+        id: folderId,
+        name: folderId,
+        pathCollection: {
+          entries: this.box.祖先(folderId).map((id) => ({ id, name: id })),
         },
       }),
     );

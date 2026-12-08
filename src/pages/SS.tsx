@@ -101,15 +101,11 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
 
   // ----- Selectors -----
   const userCd = useSelector(userSelector.loginUserCdSelector());
-  const rememberedCurrentFolder = useSelector(
-    ssSelector.currentFolderSelector(rootFolderId),
-  );
-  const savedFolderHistory = useSelector(
-    ssSelector.folderHistorySelector(rootFolderId),
-  );
-  const savedHistoryIndex = useSelector(
-    ssSelector.historyIndexSelector(rootFolderId),
-  );
+  // 復元用の保存状態は、現在の領域の分だけ（別の領域に切り替わると、破棄される。入口の SS が、領域の保存を待ってから、
+  // SSContent を描画するので、ここで読むのは、この領域の分だけ）
+  const rememberedCurrentFolder = useSelector(ssSelector.currentFolderSelector());
+  const savedFolderHistory = useSelector(ssSelector.folderHistorySelector());
+  const savedHistoryIndex = useSelector(ssSelector.historyIndexSelector());
 
   // ----- 初期値（Redux から復元） -----
   const initialFolder = useMemo<FolderInfo>(
@@ -271,10 +267,10 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   }, [userCd, currentFolder]);
 
   const handleBackToShareArea = useCallback(/* istanbul ignore next */ () => {
-    dispatch(ssActions.clearCurrentFolder(rootFolderId));
-    dispatch(ssActions.clearFolderHistory(rootFolderId));
+    dispatch(ssActions.clearCurrentFolder());
+    dispatch(ssActions.clearFolderHistory());
     navigate(UrlPath.ShareArea);
-  }, [dispatch, navigate, rootFolderId]);
+  }, [dispatch, navigate]);
 
   // ----- コラボレータ操作（追加フォームの状態を含む） -----
   const {
@@ -380,12 +376,11 @@ export const SS = () => {
     isShareAreaRouteFolderId(routeFolderId) ? routeFolderId : undefined,
   );
 
-  // 管理者でなかったら、その領域の復元用の保存状態（現在地・履歴）を破棄する。権限のない人の記録を残さない。
+  // 管理者でなかったら、その領域の復元用の保存状態（領域、現在地、履歴）を破棄する。権限のない人の記録を残さない。
+  // 保存されているのが、別の領域のものなら、触らない（この領域の記録は、そもそも、無い。reducer が判断する）。
   useEffect(() => {
     if (gate !== "denied" || !routeFolderId) return;
-    dispatch(ssActions.clearCurrentFolder(routeFolderId));
-    dispatch(ssActions.clearFolderHistory(routeFolderId));
-    dispatch(ssActions.clearCurrentCenter());
+    dispatch(ssActions.clearCurrentCenter(routeFolderId));
     toast.error("この領域の管理者のみ利用できます");
   }, [gate, routeFolderId, dispatch]);
 
