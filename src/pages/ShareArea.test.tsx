@@ -5,6 +5,7 @@ import { ShareArea } from "./ShareArea";
 import { MOCK_MY_CENTER_AREAS, SHARE_AREAS } from "@/config/shareAreaConfig";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { sharedAreaSliceReducer } from "@/redux/slices/sharedAreaSlice";
+import { ssSliceReducer } from "@/redux/slices/ssSlice";
 
 // Layout / tooltip は共有モックを使う（react-router は jest.config の mapper で固定）。
 // tooltip のモックは中身（TooltipContent）を描画しないため、ツールチップの文言は検証できない。
@@ -24,11 +25,19 @@ jest.mock("@/components/ui/tooltip");
 //   u001      : 4 件（第2ソフトウェア開発センター 2 件 + 第3ネットワークセンター 2 件。うち 1 件は Box 上で見つからない）
 //   mock-user : 9 件（絞り込み欄が出る件数）
 //   ops-admin : 1 件（契約書）
-const renderShareArea = (loginUserCd = "") =>
+const renderShareArea = (
+  loginUserCd = "",
+  ssPreload?: Partial<ReturnType<typeof ssSliceReducer>>,
+) =>
   setupWithStore(<ShareArea />, {
-    reducers: { user: userSliceReducer, sharedArea: sharedAreaSliceReducer },
+    reducers: {
+      user: userSliceReducer,
+      sharedArea: sharedAreaSliceReducer,
+      ss: ssSliceReducer,
+    },
     preloadedState: {
       user: { ...userSliceReducer(undefined, { type: "init" }), loginUserCd },
+      ss: { ...ssSliceReducer(undefined, { type: "init" }), ...ssPreload },
     },
   });
 
@@ -112,6 +121,26 @@ describe("ShareArea: My Center（所属・ゲスト）", () => {
     expect(mockNavigate).toHaveBeenCalledWith(
       `/job/ShareArea/${SHARE_AREAS[0].boxFolderId}`,
     );
+  });
+
+  it("[H-09] ShareArea から SS 画面に入るときは、同じ領域でも、復元用の状態を破棄して、ルートから始める", async () => {
+    const area = SHARE_AREAS[0];
+    // 前回、この領域で、フォルダ q3 まで降りて、いったん離れていた
+    const { user, store } = renderShareArea("", {
+      currentCenter: { rootFolderId: area.boxFolderId, rootFolderName: area.folderName, label: area.label },
+      currentFolder: { id: "q3", name: "q3", pathCollection: { entries: [] } },
+      folderHistory: [area.boxFolderId, "q3"],
+      historyIndex: 1,
+    });
+
+    const buttons = within(myCenter()).getAllByLabelText("コラボレーション設定");
+    await user.click(buttons[0]);
+
+    const ss = (store.getState() as { ss: ReturnType<typeof ssSliceReducer> }).ss;
+    expect(ss.currentFolder).toBeUndefined();
+    expect(ss.folderHistory).toEqual([]);
+    expect(ss.historyIndex).toBe(0);
+    expect(mockNavigate).toHaveBeenCalledWith(`/job/ShareArea/${area.boxFolderId}`);
   });
 
   it("Box ブラウザボタンで app.box.com を開く", async () => {

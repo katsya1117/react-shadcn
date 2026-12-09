@@ -195,10 +195,12 @@ const ssSlice = createSlice({
       state.folderHistory = action.payload.history;
       state.historyIndex = action.payload.index;
     },
-    clearCurrentFolder: (state) => {
+    /**
+     * 復元用の状態（現在のフォルダ、履歴）を破棄する。領域（currentCenter）は、そのまま。
+     * 次に入るとき、ルートから始めるために使う（ShareArea から入るとき、「ShareArea に戻る」を押したとき）。
+     */
+    clearRestoreState: (state) => {
       state.currentFolder = undefined;
-    },
-    clearFolderHistory: (state) => {
       state.folderHistory = [];
       state.historyIndex = 0;
     },

@@ -60,20 +60,20 @@ describe("ssSlice: 復元用の状態（現在のフォルダ、履歴）", () =
     expect(ssSelector.historyIndexSelector()(rootState)).toBe(0);
   });
 
-  it("clearCurrentFolder: 現在のフォルダを削除する", () => {
-    const withFolder = ssSliceReducer(undefined, ssActions.setCurrentFolder(folder));
-    const cleared = ssSliceReducer(withFolder, ssActions.clearCurrentFolder());
-    expect(cleared.currentFolder).toBeUndefined();
-  });
-
-  it("clearFolderHistory: 履歴と位置を削除する", () => {
-    const withHistory = ssSliceReducer(
+  it("clearRestoreState: 現在のフォルダと履歴を破棄する。領域（currentCenter）は、そのまま", () => {
+    let state = ssSliceReducer(
       undefined,
-      ssActions.setFolderHistory({ history: ["f1", "f2"], index: 1 }),
+      ssActions.setCurrentCenter({ rootFolderId: "root-folder", rootFolderName: "qms", label: "QMS事務局" }),
     );
-    const cleared = ssSliceReducer(withHistory, ssActions.clearFolderHistory());
+    state = ssSliceReducer(state, ssActions.setCurrentFolder(folder));
+    state = ssSliceReducer(state, ssActions.setFolderHistory({ history: ["f1", "f2"], index: 1 }));
+
+    const cleared = ssSliceReducer(state, ssActions.clearRestoreState());
+
+    expect(cleared.currentFolder).toBeUndefined();
     expect(cleared.folderHistory).toEqual([]);
     expect(cleared.historyIndex).toBe(0);
+    expect(cleared.currentCenter?.rootFolderId).toBe("root-folder");
   });
 });
 

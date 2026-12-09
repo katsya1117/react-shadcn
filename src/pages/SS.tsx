@@ -277,8 +277,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   const handleBackToShareArea = useCallback(/* istanbul ignore next */ () => {
     // 現在のフォルダを消すと、一覧の重ね合わせが変わり、画面を離れる直前に一覧が一瞬変わる。先にスケルトンにして隠す。
     setIsLeaving(true);
-    dispatch(ssActions.clearCurrentFolder());
-    dispatch(ssActions.clearFolderHistory());
+    dispatch(ssActions.clearRestoreState());
     navigate(UrlPath.ShareArea);
   }, [dispatch, navigate]);
 
