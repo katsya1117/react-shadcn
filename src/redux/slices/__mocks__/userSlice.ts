@@ -20,6 +20,13 @@ export const getLoginUserInfo = jest.fn((arg?: unknown) => ({
   payload: arg,
 }));
 
+export const isSystemAdmin = actual.isSystemAdmin;
+
+export const startImpersonation = jest.fn((arg: unknown) => ({
+  type: "startImpersonation",
+  payload: arg,
+}));
+
 export const refreshLoginUser = jest.fn(() => ({
   type: "refreshLoginUser",
 }));

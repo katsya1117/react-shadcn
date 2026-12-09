@@ -45,6 +45,7 @@ const db: MockUser[] = [
     box_account: "box-ops",
     center_cd: "osaka",
     center: "大阪DR",
+    perm_cd: "admin", // 擬似ログインの確認用（システム管理者）
   },
   {
     user_cd: "dev-lead",

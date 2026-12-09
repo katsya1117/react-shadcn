@@ -13,7 +13,17 @@ import { Button } from "@/components/ui/button";
 import { UrlPath } from "@/constants/UrlPath";
 import { cn } from "@/lib/utils";
 import { NavLink as RouterNavLink, useLocation } from "react-router";
-import { ChevronUp, ChevronDown, UserRound } from "lucide-react";
+import {
+  ChevronUp,
+  ChevronDown,
+  UserRound,
+  UserRoundCog,
+} from "lucide-react";
+import {
+  ImpersonationBanner,
+  ImpersonationDialog,
+} from "../common/Impersonation/Impersonation";
+import { useImpersonateParam } from "@/hooks/useImpersonation";
 
 type HeaderProps = {
   subtitle?: string;
@@ -27,6 +37,9 @@ export const Header = ({ subtitle, className }: HeaderProps) => {
   const loginUser = useSelector(userSelector.loginUserSelector());
   const { pathname } = useLocation();
   const [userOpen, setUserOpen] = useState(false);
+  const [impersonateOpen, setImpersonateOpen] = useState(false);
+  const canImpersonate = useSelector(userSelector.canImpersonateSelector());
+  useImpersonateParam();
 
   const autoTitle =
     [
@@ -93,10 +106,23 @@ export const Header = ({ subtitle, className }: HeaderProps) => {
                   ユーザー情報設定変更
                 </RouterNavLink>
               </DropdownMenuItem>
+              {canImpersonate && (
+                <DropdownMenuItem onSelect={() => setImpersonateOpen(true)}>
+                  <UserRoundCog />
+                  擬似ログイン
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
+      <ImpersonationBanner />
+      {canImpersonate && (
+        <ImpersonationDialog
+          open={impersonateOpen}
+          onOpenChange={setImpersonateOpen}
+        />
+      )}
     </header>
   );
 };

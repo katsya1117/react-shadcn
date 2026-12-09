@@ -77,6 +77,34 @@ export const refreshLoginUser = createAsyncThunk(
   },
 );
 
+/** 擬似ログインを使えるユーザーか（仮決め: 権限コードが admin = システム管理者） */
+export const isSystemAdmin = (info: UserInfo | undefined) =>
+  info?.user?.perm_cd === "admin";
+
+/**
+ * 擬似ログイン開始 Action（保守用。別ユーザーの画面の見え方を再現する）。
+ *
+ * - 実行できるのはシステム管理者だけ。擬似ログイン中は、本人（元のログインユーザー）で判定する
+ * - 対象ユーザーが見つからないときは、失敗にする
+ * - 成功すると、ログインユーザーが対象ユーザーに入れ替わる（API ヘッダの x-jcl-user も入れ替わる）
+ */
+export const startImpersonation = createAsyncThunk(
+  `${sliceName}/startImpersonation`,
+  async (userCd: string, { getState }) => {
+    const { loginUserInfo, impersonation } = (getState() as AppRootState).user;
+    const actor = impersonation?.originalUserInfo ?? loginUserInfo;
+    if (!isSystemAdmin(actor)) {
+      throw new Error("擬似ログインはシステム管理者のみ利用できます。");
+    }
+    const response = await userApi.getUser(userCd.trim(), Config.apiOption);
+    const info = response.data;
+    if (!info?.user?.user_name && !info?.disp_name) {
+      throw new Error(`ユーザー「${userCd}」が見つかりません。`);
+    }
+    return info;
+  },
+);
+
 /** ユーザー一覧取得 Action */
 export const getUserList = createAsyncThunk(
   `${sliceName}/getUserList`,
@@ -203,6 +231,10 @@ interface UserState {
 
   loginUserCd: string;
   loginUserInfo: UserInfo | undefined;
+  /** 擬似ログイン中のとき、元（本人）のログインユーザー。メモリのみで保持し、再読み込みで本人に戻る */
+  impersonation:
+    | { originalUserCd: string; originalUserInfo: UserInfo }
+    | undefined;
 
   list: {
     searchCondition: UserSearchParamsExt | undefined;
@@ -235,6 +267,7 @@ export const initialState: UserState = {
   error: initialSliceError,
   loginUserCd: "",
   loginUserInfo: undefined,
+  impersonation: undefined,
   list: {
     searchCondition: undefined,
     data: undefined,
@@ -273,6 +306,14 @@ const userSlice = createSlice({
       state.isLogin = true;
       state.loginUserCd = action.payload;
     },
+    /** 擬似ログインを終了し、本人に戻す */
+    stopImpersonation: (state) => {
+      if (!state.impersonation) return;
+      const { originalUserCd, originalUserInfo } = state.impersonation;
+      state.impersonation = undefined;
+      state.loginUserCd = originalUserCd;
+      applyLoginUserInfo(state, originalUserInfo);
+    },
     resetCondition: (state) => {
       state.list.searchCondition = undefined;
     },
@@ -303,6 +344,18 @@ const userSlice = createSlice({
     // 取り直し（refreshLoginUser）: isLoading・error には触れない。失敗したら、今の情報を残す
     builder.addCase(refreshLoginUser.fulfilled, (state, action) => {
       if (action.payload) applyLoginUserInfo(state, action.payload);
+    });
+
+    // 擬似ログイン: 初回だけ本人の情報を退避する（入れ替えの連続でも、退避先は本人のまま）
+    builder.addCase(startImpersonation.fulfilled, (state, action) => {
+      if (!state.impersonation && state.loginUserInfo) {
+        state.impersonation = {
+          originalUserCd: state.loginUserCd,
+          originalUserInfo: state.loginUserInfo,
+        };
+      }
+      state.loginUserCd = action.payload.user_cd ?? action.meta.arg.trim();
+      applyLoginUserInfo(state, action.payload);
     });
 
     builder
@@ -520,6 +573,15 @@ export const userSelector = {
     createSelector(userRootSelector, (state) => {
       return state.loginUserInfo;
     }),
+
+  impersonationSelector: () =>
+    createSelector(userRootSelector, (state) => state.impersonation),
+
+  /** 擬似ログインを使えるか（本人がシステム管理者か。擬似ログイン中も本人で判定） */
+  canImpersonateSelector: () =>
+    createSelector(userRootSelector, (state) =>
+      isSystemAdmin(state.impersonation?.originalUserInfo ?? state.loginUserInfo),
+    ),
 
   loginUserCdSelector: () =>
     createSelector(userRootSelector, (state) => {
