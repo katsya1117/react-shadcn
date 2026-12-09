@@ -27,6 +27,8 @@ type CollaborationPanelProps = {
   folderName: string;
   collaborators: CollaborationListItem[];
   isListLoading?: boolean;
+  /** 一覧の取得に失敗し、表示できる一覧が無いとき true（「設定されていません」と区別して表示する） */
+  hasListError?: boolean;
   isBusy: boolean;
   selectedCollaborator: SingleValue<AutoCompleteData>;
   selectedRole: RoleType;
@@ -45,6 +47,7 @@ export const CollaborationPanel = ({
   folderName,
   collaborators,
   isListLoading = false,
+  hasListError = false,
   isBusy,
   selectedCollaborator,
   selectedRole,
@@ -125,6 +128,10 @@ export const CollaborationPanel = ({
                 {Array.from({ length: 5 }).map((_, index) => (
                   <CollaboratorRowSkeleton key={index} />
                 ))}
+              </div>
+            ) : hasListError ? (
+              <div className="p-4 text-center text-sm text-muted-foreground">
+                コラボレーター一覧を取得できませんでした
               </div>
             ) : collaborators.length === 0 ? (
               <div className="p-4 text-center text-sm text-muted-foreground">

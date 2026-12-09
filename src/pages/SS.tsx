@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useSelector } from "react-redux";
 
@@ -98,6 +98,8 @@ type SSContentProps = {
 const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  // 「ShareArea に戻る」を押して、画面を離れる途中か
+  const [isLeaving, setIsLeaving] = useState(false);
 
   // ----- Selectors -----
   const userCd = useSelector(userSelector.loginUserCdSelector());
@@ -212,11 +214,17 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
       });
   }, [currentCollaborationRows, currentFolder.id, sourcePathByFolderId]);
 
+  // 「設定されていません」は、一覧を取得できた（rows が定義済み）ときだけ出す。
+  // 未取得（取得前・取得中）はスケルトン、取得失敗（一覧なし）はエラー表示にして、取得前や失敗時に、空に見えないようにする。
   const isCollaboratorsListLoading =
     isRestoring ||
+    isLeaving ||
     (currentCollaborationRows === undefined &&
-      (currentCollaborationStatus === "idle" ||
-        currentCollaborationStatus === "loading"));
+      currentCollaborationStatus !== "failed");
+  const hasCollaboratorsListError =
+    !isCollaboratorsListLoading &&
+    currentCollaborationRows === undefined &&
+    currentCollaborationStatus === "failed";
 
   // フォルダが変わるたびに、そのフォルダの一覧を、Box から取得する（復元中は取得しない）。
   // 追加・削除・ロール変更の後は、取り直さない（保留した変更に記録し、表示のときに重ねる。ssSlice の説明を参照）。
@@ -267,6 +275,8 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   }, [userCd, currentFolder]);
 
   const handleBackToShareArea = useCallback(/* istanbul ignore next */ () => {
+    // 現在のフォルダを消すと、一覧の重ね合わせが変わり、画面を離れる直前に一覧が一瞬変わる。先にスケルトンにして隠す。
+    setIsLeaving(true);
     dispatch(ssActions.clearCurrentFolder());
     dispatch(ssActions.clearFolderHistory());
     navigate(UrlPath.ShareArea);
@@ -347,6 +357,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
                   folderName={currentFolderName}
                   collaborators={collaborators}
                   isListLoading={isCollaboratorsListLoading}
+                  hasListError={hasCollaboratorsListError}
                   isBusy={isMutating}
                   selectedCollaborator={selectedCollaborator}
                   selectedRole={selectedRole}
