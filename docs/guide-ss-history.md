@@ -199,7 +199,8 @@ Explorer は、同じフォルダの「知らせ」を、続けて 2 回送っ�
 | 「ShareArea に戻る」ボタン | **消える**（その領域の履歴・現在のフォルダを破棄する）。次に入ると、ルートから始まる |
 | 管理者ではない、または管理者の確認に失敗して、SS 画面から弾かれた | **消える**（その領域の保存状態を破棄する。権限のない人の記録を残さないため） |
 | ブラウザの再読み込み、タブを閉じる | **消える**（Redux は、メモリ上にあり、ブラウザへ保存していない） |
-| 別の領域（別のルート）へ移る | その領域は、別の履歴（領域ごとに、別々に持つ） |
+| **ShareArea（領域の一覧）から入る**（同じ領域でも） | **消える**（ShareArea の「コラボレーション設定」ボタンが、遷移の前に、破棄する）。ルートから始まる。復元されるのは、サイドメニューなどから戻るときだけ |
+| 別の領域（別のルート）に入る | **消える**（前の領域の履歴・現在のフォルダを破棄する）。持つのは、現在の領域の分だけで、新しい領域は、ルートから始まる。前の領域に入り直しても、ルートから |
 
 ## 11. 画面の表示との関係
 
@@ -219,7 +220,7 @@ Explorer は、同じフォルダの「知らせ」を、続けて 2 回送っ�
 | 戻る / 進む | 同 `handleGoBack`、`handleGoForward` |
 | 向かう先の記憶 | 同 `pendingTargetIdRef` |
 | 初期値の用意・復元先の決定 | [SS.tsx](../src/pages/SS.tsx) の `initialHistory`、`restoreTargetId` |
-| Redux への保存・破棄 | [ssSlice.ts](../src/redux/slices/ssSlice.ts) の `setFolderHistory`、`setCurrentFolder`、`clearFolderHistory`、`clearCurrentFolder` |
+| Redux への保存・破棄 | [ssSlice.ts](../src/redux/slices/ssSlice.ts) の `setFolderHistory`、`setCurrentFolder`、`clearRestoreState` |
 | テスト | [useFolderNavigation.test.tsx](../src/hooks/useFolderNavigation.test.tsx)（本書の例に対応: T-2〜T-5、T-3b、N-1〜N-4 など） |
 
 ## 13. よくある疑問

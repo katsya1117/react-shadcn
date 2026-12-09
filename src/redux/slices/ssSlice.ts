@@ -16,8 +16,8 @@ import type {
 } from "@/api";
 import {
   applyPendingChanges,
-  getAncestorIds,
   reconcilePendingMutations,
+  resolveAncestorIds,
   type PendingChange,
 } from "@/redux/slices/ssPendingChanges";
 import type { SliceError } from "@/redux/common/error";
@@ -125,9 +125,11 @@ interface SSState {
   // 自分が成功させた変更で、Box の一覧が、まだ追いついていないもの（記録した順）。
   // 表示するとき、本物の一覧に重ねる。メモリのみ（再読み込みで消える）。
   pendingChanges: PendingChange[];
-  currentFolderByRootId: Record<string, FolderInfo | undefined>;
-  folderHistoryByRootId: Record<string, string[]>;
-  historyIndexByRootId: Record<string, number>;
+  // 画面を離れて戻ったときに、前回の場所から再開する（復元）ための、現在の領域（currentCenter）の状態。
+  // 持つのは、現在の領域の分だけ。別の領域に切り替わる（setCurrentCenter）と、破棄する（その領域は、ルートから始める）。
+  currentFolder?: FolderInfo;
+  folderHistory: string[];
+  historyIndex: number;
   // slice 共通の、読み込み中フラグと、直近のエラー（取得のたびに更新する）。
   // フォルダごとの状態は、collaborationsByFolderId の status と error を使う。
   isLoading: boolean;
@@ -138,9 +140,9 @@ const initialState: SSState = {
   currentCenter: undefined,
   collaborationsByFolderId: {},
   pendingChanges: [],
-  currentFolderByRootId: {},
-  folderHistoryByRootId: {},
-  historyIndexByRootId: {},
+  currentFolder: undefined,
+  folderHistory: [],
+  historyIndex: 0,
   isLoading: false,
   error: initialSliceError,
 };
@@ -159,37 +161,48 @@ const ssSlice = createSlice({
   name: sliceName,
   initialState,
   reducers: {
+    /**
+     * いま操作する領域を保存する。
+     * 別の領域に切り替わるときは、前の領域の、現在のフォルダと履歴を破棄する
+     * （別の領域には、ルートから入る。前の領域の記憶を、新しい領域の復元に、使わない）。
+     */
     setCurrentCenter: (state, action: PayloadAction<CurrentCenter>) => {
+      if (state.currentCenter?.rootFolderId !== action.payload.rootFolderId) {
+        state.currentFolder = undefined;
+        state.folderHistory = [];
+        state.historyIndex = 0;
+      }
       state.currentCenter = action.payload;
     },
-    clearCurrentCenter: (state) => {
+    /**
+     * 領域 rootFolderId が、いま操作している領域なら、その領域と、復元の状態（現在のフォルダ、履歴）を、すべて破棄する。
+     * 保存されているのが、別の領域のものなら、何もしない（その領域の記録は、そもそも、無い）。
+     */
+    clearCurrentCenter: (state, action: PayloadAction<string>) => {
+      if (state.currentCenter?.rootFolderId !== action.payload) return;
       state.currentCenter = undefined;
+      state.currentFolder = undefined;
+      state.folderHistory = [];
+      state.historyIndex = 0;
     },
-    setCurrentFolder: (
-      state,
-      action: PayloadAction<{ rootFolderId: string; folder: FolderInfo }>,
-    ) => {
-      const { rootFolderId, folder } = action.payload;
-      state.currentFolderByRootId[rootFolderId] = folder;
+    setCurrentFolder: (state, action: PayloadAction<FolderInfo>) => {
+      state.currentFolder = action.payload;
     },
     setFolderHistory: (
       state,
-      action: PayloadAction<{
-        rootFolderId: string;
-        history: string[];
-        index: number;
-      }>,
+      action: PayloadAction<{ history: string[]; index: number }>,
     ) => {
-      const { rootFolderId, history, index } = action.payload;
-      state.folderHistoryByRootId[rootFolderId] = history;
-      state.historyIndexByRootId[rootFolderId] = index;
+      state.folderHistory = action.payload.history;
+      state.historyIndex = action.payload.index;
     },
-    clearCurrentFolder: (state, action: PayloadAction<string>) => {
-      delete state.currentFolderByRootId[action.payload];
-    },
-    clearFolderHistory: (state, action: PayloadAction<string>) => {
-      delete state.folderHistoryByRootId[action.payload];
-      delete state.historyIndexByRootId[action.payload];
+    /**
+     * 復元用の状態（現在のフォルダ、履歴）を破棄する。領域（currentCenter）は、そのまま。
+     * 次に入るとき、ルートから始めるために使う（ShareArea から入るとき、「ShareArea に戻る」を押したとき）。
+     */
+    clearRestoreState: (state) => {
+      state.currentFolder = undefined;
+      state.folderHistory = [];
+      state.historyIndex = 0;
     },
   },
   extraReducers: (builder) => {
@@ -217,14 +230,39 @@ const ssSlice = createSlice({
         // 本物の一覧は、加工せず、そのまま保存する
         entry.items = data;
         entry.status = "succeeded";
-        // 保留した変更のうち、この一覧に追いついたものを外し、期限切れのものを捨てる
-        const { pendingChanges, expiredChanges } = reconcilePendingMutations({
-          pendingChanges: state.pendingChanges,
-          fetchedFolderId: folderId,
-          items: data,
-          now: fetchedAt,
-        });
+        // 保留した変更のうち、この一覧に追いついたものを外し、期限切れのものを捨てる。
+        // 取得したフォルダが、変更の継承元か、その子孫なら、追いついたかを判定する（祖先は、selector と同じ求め方）。
+        const rootFolderId = state.currentCenter?.rootFolderId;
+        const { pendingChanges, convergedChanges, expiredChanges } =
+          reconcilePendingMutations({
+            pendingChanges: state.pendingChanges,
+            fetchedFolderId: folderId,
+            fetchedAncestorIds: resolveAncestorIds(
+              folderId,
+              rootFolderId,
+              state.currentFolder,
+            ),
+            items: data,
+            now: fetchedAt,
+          });
         state.pendingChanges = pendingChanges;
+
+        // 追いついたと判定して捨てた変更を、手元に残っている、他のフォルダの古い一覧にも、反映しておく。
+        // 反映しないと、メモを捨てた後、その古い一覧（削除した人を含むなど）が、補正なしで、見えてしまう。
+        // （Box は、追いついているので、本物の一覧を、その状態に合わせるのは、正しい更新）
+        //   削除、ロール変更: 行の ID で、すべての一覧に反映する（継承行は、同じ ID で入っている）。
+        //   追加: 継承元のフォルダの一覧にだけ足す（子孫の一覧は、どれが子孫か、ここでは分からない）。
+        for (const change of convergedChanges) {
+          for (const [otherFolderId, otherEntry] of Object.entries(
+            state.collaborationsByFolderId,
+          )) {
+            if (!otherEntry.items) continue;
+            if (change.type === "create" && otherFolderId !== change.folderId) {
+              continue;
+            }
+            otherEntry.items = applyPendingChanges(otherEntry.items, [change]);
+          }
+        }
         if (expiredChanges.length > 0) {
           console.debug(
             "[ss] 追いついたか確認できないまま、保留した変更を捨てました",
@@ -252,10 +290,11 @@ const ssSlice = createSlice({
       })
       .addCase(createCollaborations.fulfilled, (state, action) => {
         state.isLoading = false;
-        const { folderId } = action.meta.arg;
         const created = action.payload;
         // ID が無いと、追いついたかを判定できないので、記録しない
         if (!created?.id) return;
+        // 追加先のフォルダ（設定が付くフォルダ）。応答の item.id を使う（無ければ、追加を実行した、フォルダ）
+        const folderId = created.item?.id ?? action.meta.arg.folderId;
         const at = Date.now();
         state.pendingChanges.push({
           id: `create:${created.id}:${at}`,
@@ -287,20 +326,20 @@ const ssSlice = createSlice({
 
         // ① 本物の一覧にあれば、その行の item.id が、設定を行ったフォルダ（継承元）。
         //    継承行は item が親を指すので、子フォルダの画面から削除する場合も、親になる。
+        //    行に item.id が無いときは、継承元が分からないので、一覧のフォルダで代用せず、記録しない。
         let folderId: string | undefined;
-        for (const [fetchedFolderId, entry] of Object.entries(
-          state.collaborationsByFolderId,
-        )) {
+        let hasAppeared = false;
+        for (const entry of Object.values(state.collaborationsByFolderId)) {
           const row = entry.items?.find((r) => r.id === collaborationId);
           if (row) {
-            folderId = row.item?.id ?? fetchedFolderId;
+            hasAppeared = true;
+            folderId = row.item?.id;
             break;
           }
         }
-        const hasAppeared = folderId !== undefined;
 
         // ② 本物の一覧に無ければ、追加した直後で、まだ出ていない行。保留した追加のメモの folderId が継承元。
-        if (folderId === undefined) {
+        if (!hasAppeared) {
           folderId = state.pendingChanges.find(
             (m) => m.type === "create" && m.row.id === collaborationId,
           )?.folderId;
@@ -383,12 +422,9 @@ export const ssActions = ssSlice.actions;
 
 const ssRootSelector = (state: AppRootState) => state.ss;
 
-/** 領域（ルート）ごとの、現在のフォルダ（フォルダに入るたびに、フックが保存する） */
-const currentFolderSelector = (rootFolderId: string) =>
-  createSelector(
-    ssRootSelector,
-    (state) => state.currentFolderByRootId[rootFolderId],
-  );
+/** 現在の領域の、現在のフォルダ（フォルダに入るたびに、フックが保存する） */
+const currentFolderSelector = () =>
+  createSelector(ssRootSelector, (state) => state.currentFolder);
 
 /**
  * 表示用の一覧（本物の一覧に、保留した変更を重ねたもの）。一覧が未取得なら undefined。
@@ -396,7 +432,7 @@ const currentFolderSelector = (rootFolderId: string) =>
  *
  * 次の順で、作る。
  *   1. relevantFolderIds: 表示するフォルダ自身と、その祖先の ID。
- *      祖先は、currentCenter のルートフォルダ ID と、領域の現在のフォルダ（フォルダに入るたびに、フックが
+ *      祖先は、currentCenter のルートフォルダ ID と、現在のフォルダ（フォルダに入るたびに、フックが
  *      Redux に保存する）の path_collection から作る。
  *      領域が未設定なら、祖先なし。現在のフォルダが folderId と違うとき（切り替わりの途中など）は、
  *      祖先を知らないので、領域のルートだけにする。
@@ -411,14 +447,11 @@ const collaborationRowsSelector = (folderId: string) =>
     if (!items) return undefined;
 
     const rootFolderId = state.currentCenter?.rootFolderId;
-    let ancestorIds: string[] = [];
-    if (rootFolderId) {
-      const currentFolder = state.currentFolderByRootId[rootFolderId];
-      ancestorIds = getAncestorIds(
-        currentFolder?.id === folderId ? currentFolder : { id: folderId },
-        rootFolderId,
-      );
-    }
+    const ancestorIds = resolveAncestorIds(
+      folderId,
+      rootFolderId,
+      state.currentFolder,
+    );
     const relevantFolderIds = [folderId, ...ancestorIds];
 
     const relevantMutations = state.pendingChanges.filter((mutation) =>
@@ -440,16 +473,10 @@ export const ssSelector = {
       (state) => state.collaborationsByFolderId[folderId]?.status ?? "idle",
     ),
   currentFolderSelector,
-  folderHistorySelector: (rootFolderId: string) =>
-    createSelector(
-      ssRootSelector,
-      (state) => state.folderHistoryByRootId[rootFolderId] ?? [rootFolderId],
-    ),
-  historyIndexSelector: (rootFolderId: string) =>
-    createSelector(
-      ssRootSelector,
-      (state) => state.historyIndexByRootId[rootFolderId] ?? 0,
-    ),
+  folderHistorySelector: () =>
+    createSelector(ssRootSelector, (state) => state.folderHistory),
+  historyIndexSelector: () =>
+    createSelector(ssRootSelector, (state) => state.historyIndex),
 };
 
 export const ssSliceReducer = ssSlice.reducer;

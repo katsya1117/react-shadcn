@@ -81,9 +81,9 @@ export const useFolderNavigation = ({
     (folder: FolderInfo) => {
       currentFolderRef.current = folder;
       setCurrentFolder(folder);
-      dispatch(ssActions.setCurrentFolder({ rootFolderId, folder }));
+      dispatch(ssActions.setCurrentFolder(folder));
     },
-    [dispatch, rootFolderId],
+    [dispatch],
   );
 
   /**
@@ -98,13 +98,12 @@ export const useFolderNavigation = ({
       setFolderHistory(nextHistory);
       dispatch(
         ssActions.setFolderHistory({
-          rootFolderId,
           history: nextHistory,
           index: nextIndex,
         }),
       );
     },
-    [dispatch, rootFolderId],
+    [dispatch],
   );
 
   /**

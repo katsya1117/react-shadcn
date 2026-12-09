@@ -19,6 +19,9 @@ export const store = configureStore({
     ss: ssSliceReducer,
     sharedArea: sharedAreaSliceReducer,
   },
+  // 開発時のみ、Redux DevTools の Trace タブで action の dispatch 元を追えるようにする。
+  // RTK は本番ビルドで devTools を自動的に無効にするため、本番には影響しない。
+  devTools: { trace: true, traceLimit: 25 },
 });
 
 export type RootState = ReturnType<typeof store.getState>;

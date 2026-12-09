@@ -76,6 +76,16 @@ describe("CollaborationPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("hasListError=true のとき、空メッセージではなく取得失敗を表示する", () => {
+    renderPanel({ collaborators: [], hasListError: true });
+    expect(
+      screen.queryByText("コラボレーターは設定されていません"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("コラボレーター一覧を取得できませんでした"),
+    ).toBeInTheDocument();
+  });
+
   it("直接コラボ（user）を行として表示する", () => {
     renderPanel({ collaborators: [makeItem()] });
     expect(screen.getByText("User One")).toBeInTheDocument();

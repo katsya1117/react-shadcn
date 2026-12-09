@@ -20,6 +20,7 @@ import {
 } from "@/components/ss/SharedAreaList";
 import { useAppDispatch } from "@/redux/hooks";
 import { useSelector } from "react-redux";
+import { ssActions } from "@/redux/slices/ssSlice";
 import { userSelector } from "@/redux/slices/userSlice";
 import {
   getSharedAreas,
@@ -92,13 +93,16 @@ const ShareArea = () => {
                       {area.isAdmin && (
                         <AreaIconButton
                           label="コラボレーション設定"
-                          onClick={() =>
+                          onClick={() => {
+                            // ShareArea から入るときは、同じ領域でも、ルートから始める。
+                            // 前回の場所から再開する（復元）のは、サイドメニューなどから戻るときだけ。
+                            dispatch(ssActions.clearRestoreState());
                             navigate(
                               generatePath(UrlPath.SS, {
                                 rootFolderId: area.boxFolderId,
                               }),
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Settings className="h-4 w-4" aria-hidden />
                         </AreaIconButton>

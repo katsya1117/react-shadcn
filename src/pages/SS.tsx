@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useSelector } from "react-redux";
 
@@ -98,18 +98,16 @@ type SSContentProps = {
 const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  // 「ShareArea に戻る」を押して、画面を離れる途中か
+  const [isLeaving, setIsLeaving] = useState(false);
 
   // ----- Selectors -----
   const userCd = useSelector(userSelector.loginUserCdSelector());
-  const rememberedCurrentFolder = useSelector(
-    ssSelector.currentFolderSelector(rootFolderId),
-  );
-  const savedFolderHistory = useSelector(
-    ssSelector.folderHistorySelector(rootFolderId),
-  );
-  const savedHistoryIndex = useSelector(
-    ssSelector.historyIndexSelector(rootFolderId),
-  );
+  // 復元用の保存状態は、現在の領域の分だけ（別の領域に切り替わると、破棄される。入口の SS が、領域の保存を待ってから、
+  // SSContent を描画するので、ここで読むのは、この領域の分だけ）
+  const rememberedCurrentFolder = useSelector(ssSelector.currentFolderSelector());
+  const savedFolderHistory = useSelector(ssSelector.folderHistorySelector());
+  const savedHistoryIndex = useSelector(ssSelector.historyIndexSelector());
 
   // ----- 初期値（Redux から復元） -----
   const initialFolder = useMemo<FolderInfo>(
@@ -216,11 +214,17 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
       });
   }, [currentCollaborationRows, currentFolder.id, sourcePathByFolderId]);
 
+  // 「設定されていません」は、一覧を取得できた（rows が定義済み）ときだけ出す。
+  // 未取得（取得前・取得中）はスケルトン、取得失敗（一覧なし）はエラー表示にして、取得前や失敗時に、空に見えないようにする。
   const isCollaboratorsListLoading =
     isRestoring ||
+    isLeaving ||
     (currentCollaborationRows === undefined &&
-      (currentCollaborationStatus === "idle" ||
-        currentCollaborationStatus === "loading"));
+      currentCollaborationStatus !== "failed");
+  const hasCollaboratorsListError =
+    !isCollaboratorsListLoading &&
+    currentCollaborationRows === undefined &&
+    currentCollaborationStatus === "failed";
 
   // フォルダが変わるたびに、そのフォルダの一覧を、Box から取得する（復元中は取得しない）。
   // 追加・削除・ロール変更の後は、取り直さない（保留した変更に記録し、表示のときに重ねる。ssSlice の説明を参照）。
@@ -271,10 +275,11 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
   }, [userCd, currentFolder]);
 
   const handleBackToShareArea = useCallback(/* istanbul ignore next */ () => {
-    dispatch(ssActions.clearCurrentFolder(rootFolderId));
-    dispatch(ssActions.clearFolderHistory(rootFolderId));
+    // 現在のフォルダを消すと、一覧の重ね合わせが変わり、画面を離れる直前に一覧が一瞬変わる。先にスケルトンにして隠す。
+    setIsLeaving(true);
+    dispatch(ssActions.clearRestoreState());
     navigate(UrlPath.ShareArea);
-  }, [dispatch, navigate, rootFolderId]);
+  }, [dispatch, navigate]);
 
   // ----- コラボレータ操作（追加フォームの状態を含む） -----
   const {
@@ -351,6 +356,7 @@ const SSContent = ({ rootFolderId, areaFolderName }: SSContentProps) => {
                   folderName={currentFolderName}
                   collaborators={collaborators}
                   isListLoading={isCollaboratorsListLoading}
+                  hasListError={hasCollaboratorsListError}
                   isBusy={isMutating}
                   selectedCollaborator={selectedCollaborator}
                   selectedRole={selectedRole}
@@ -380,12 +386,11 @@ export const SS = () => {
     isShareAreaRouteFolderId(routeFolderId) ? routeFolderId : undefined,
   );
 
-  // 管理者でなかったら、その領域の復元用の保存状態（現在地・履歴）を破棄する。権限のない人の記録を残さない。
+  // 管理者でなかったら、その領域の復元用の保存状態（領域、現在地、履歴）を破棄する。権限のない人の記録を残さない。
+  // 保存されているのが、別の領域のものなら、触らない（この領域の記録は、そもそも、無い。reducer が判断する）。
   useEffect(() => {
     if (gate !== "denied" || !routeFolderId) return;
-    dispatch(ssActions.clearCurrentFolder(routeFolderId));
-    dispatch(ssActions.clearFolderHistory(routeFolderId));
-    dispatch(ssActions.clearCurrentCenter());
+    dispatch(ssActions.clearCurrentCenter(routeFolderId));
     toast.error("この領域の管理者のみ利用できます");
   }, [gate, routeFolderId, dispatch]);
 
