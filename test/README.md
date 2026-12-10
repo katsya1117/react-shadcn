@@ -1,332 +1,1036 @@
-# テストの書き方ガイド（手順書）
+# テストの書き方ガイド
 
-このリポのテストは **Jest（CommonJS 実行）+ ts-jest + React Testing Library** で動いています。
-「まずこれを読めば誰でもテストが書ける」を目指した手順書です。迷ったらこのページに戻ってきてください。
+テストを**一度も書いたことがない人**が、このリポのテストを自分で書けるようになるためのガイドです。
+TypeScript と React が、ある程度読めることを前提にしています。
 
----
+## このガイドの使い方
 
-## 0. まず覚える3つの鉄則
-
-1. **モックしたい依存は、各テストの先頭で `jest.mock("@/…")` で明示する。**
-   そのファイルが何をモックしているか、冒頭を見れば分かる状態にする。
-2. **何度も使うモックの“中身”は `src/**/__mocks__/<同名>.tsx` に置き、`jest.mock("@/…")`（factory 無し）で呼ぶ。**
-   そのテスト固有・1回しか使わないスタブは、`jest.mock("@/…", () => ({ … }))` と**その場に書く**。
-3. **レンダリングは `setup` / `setupWithStore` を使う。** `render` を直接呼ばない。
-
-> 補足: `react-router` / `lucide-react` / CSS・画像 などのインフラだけは `jest.config.ts` の
-> `moduleNameMapper` で全テスト共通に固定しています（各テストに書く必要はありません）。
-
----
-
-## 1. 実行コマンド
-
-```bash
-npm run test                           # 全テスト
-npm run test:watch                     # 監視モード
-npm run test:coverage                  # カバレッジ付き
-npx jest src/pages/SS.test.tsx         # 1ファイルだけ
-npx jest -t "追加ボタン"                # テスト名で絞り込み
-```
-
----
-
-## 2. テストは3パターンしかない
-
-書きたいものがどれかを最初に決めると、ほぼ機械的に書けます。
-
-| パターン | 対象の例 | 使うヘルパー |
+| 部 | 章 | できるようになること |
 |---|---|---|
-| A. 純粋関数 | `buildPath()` などのロジック | なし（そのまま呼ぶ） |
-| B. props だけのコンポーネント | `PathBar`, `CollaborationPanel` | `setup` |
-| C. Redux / Router に依存するページ | `SS`, `UserEdit`, `ShareArea` | `setupWithStore` |
+| **第 1 部 書いてみる** | [1. 最初の 1 件](#1-最初の-1-件) | テストを作って、実行して、結果を読める |
+| | [2. テストの基本の形](#2-テストの基本の形) | 画面の無いコードのテストを書ける |
+| **第 2 部 道具を覚える** | [3. 画面のテスト](#3-画面のテスト) | 部品を描画して、操作して、確かめられる |
+| | [4. モック](#4-モック) | 偽物が要るかを判断して、用意できる |
+| | [5. 非同期のテスト](#5-非同期のテスト) | あとから起きる変化を待てる |
+| **第 3 部 自分で設計する** | [6. 何をテストするか](#6-何をテストするか) | コードと仕様から、項目を出せる |
+| | [7. 1 ファイルを書き切る](#7-1-ファイルを書き切る) | テストの無い部品を渡されて、仕上げられる |
+| **第 4 部 引いて使う** | [8. 困ったとき](#8-困ったとき) | 原因を自分で調べられる |
+| | [9. 実例集](#9-実例集) | 似た形のテストを、真似して書ける |
+| | [付録](#付録) | チェックリスト、参考ファイル |
 
-### パターンA テンプレート（純粋関数）
+**初めての人は、1 → 2 → 3 → 6 → 7 の順で読んでください。** 4 と 5 は、7 章で必要になったときに戻れば足ります。
 
-`src/pages/ssHelpers.test.ts` / `src/pages/userEditSchema.test.ts` が実例です。
+各章の最後の「**最低限これだけ**」について: テストは、足そうと思えばいくらでも足せて**キリがありません**。全部できなくてよいので、そこに書いたことは満たしてください。
+
+---
+
+# 第 1 部 書いてみる
+
+## 1. 最初の 1 件
+
+### 1.1 テストとは
+
+**自分の書いたコードが期待どおり動くかを確かめる、もう一つのコード**です。
+一度書けば、あとでコードを直したときに、壊していないかをすぐに確かめられます。
+
+### 1.2 作る
+
+`src/pages/first.test.ts` というファイルを作り、次をそのまま貼ります（練習用なので、終わったら消します）。
 
 ```ts
-import { buildPath } from "./ssHelpers";
+import { deriveUserId } from "@/pages/userEditSchema";
+
+describe("deriveUserId", () => {
+  it("先頭の Y\\ を取り除く", () => {
+    expect(deriveUserId("Y\\taro")).toBe("taro");
+  });
+});
+```
+
+`deriveUserId` は、アカウント名の先頭の `Y\` を取り除く、実際にこのリポにある関数です（文字列の中の `\\` は、`\` 1 文字を表します）。
+
+- ファイル名は **`対象の名前.test.ts`**（画面の部品なら `.test.tsx`）にします。この名前なら、Jest が自動で見つけます。
+- 置き場所は、**対象のファイルと同じフォルダ**です。
+- `@/` は `src/` を指します。
+
+### 1.3 実行する
+
+```bash
+yarn jest first.test
+```
+
+```
+Tests:       1 passed, 1 total
+```
+
+### 1.4 わざと失敗させる
+
+`toBe("taro")` を `toBe("jiro")` に変えて、もう一度実行します。
+
+```
+● deriveUserId › 先頭の Y\ を取り除く
+
+  Expected: "jiro"
+  Received: "taro"
+```
+
+- **Expected が期待した値、Received が実際の値**です。失敗の原因を探すとき、最初にここを見比べます。
+- `●` の行は「どのテストが」失敗したか、その下にはテストの何行目かが出ます。
+
+### 1.5 コマンド
+
+```bash
+yarn test                      # 全部
+yarn test:watch                # 保存するたびに再実行
+yarn test:coverage             # どこまでテストが通ったかも出す
+yarn jest first.test           # ファイル名で絞る
+yarn jest -t "取り除く"         # テスト名（it の文字）で絞る
+```
+
+> **最低限これだけ**: 作る → 実行する → **失敗するところを一度見る**。
+> コマンドの全部を覚えようとすると、キリがありません。`yarn jest ファイル名` だけで始められます。
+
+---
+
+## 2. テストの基本の形
+
+### 2.1 骨格
+
+```ts
+describe("まとまりの名前", () => {        // テストをまとめる箱。入れ子にしてもよい
+  beforeEach(() => {
+    // 各テストの直前に、毎回走る準備
+  });
+
+  it("〜のとき、〜になる", () => {          // テスト 1 件。test と書いても同じ
+    // ① 準備   ② 操作   ③ 確認
+    expect(実際の値).toBe(期待する値);
+  });
+});
+```
+
+- **テストは「準備 → 操作 → 確認」の順**で書きます。
+- **1 つの `it` では、1 つのことだけ確かめます。**
+- `it` の名前は、**読めば何を保証しているか分かる文**にします。`"正しく動く"` は、何も伝えません。
+
+### 2.2 確認の書き方（マッチャー）
+
+| 書き方 | 意味 |
+|---|---|
+| `.toBe(v)` | `===` で同じ（数値、文字列、真偽値） |
+| `.toEqual(v)` | 中身が同じ（オブジェクト、配列） |
+| `.toBeUndefined()` / `.toBeNull()` | その値である |
+| `.toMatch(/正規表現/)` | 文字列が正規表現に合う |
+| `.toHaveBeenCalledTimes(n)` | 偽の関数（4 章）が n 回呼ばれた |
+| `.toHaveBeenCalledWith(a, b)` | この引数で呼ばれた |
+| `.toBeInTheDocument()` | 画面にその要素がある |
+| `.toBeDisabled()` / `.toHaveValue(v)` / `.toHaveTextContent(s)` | 画面の要素の状態 |
+| `.not.〜` | 逆（例: `.not.toBeInTheDocument()`） |
+
+### 2.3 いちばん簡単なテスト: 関数とスライス
+
+画面が無いコードは、**呼んで、結果を確かめるだけ**です。
+
+**関数**（実例: `src/pages/ssHelpers.test.ts`）
+
+```ts
+import { buildPath } from "@/pages/ssHelpers";
 
 describe("buildPath", () => {
-  test("id が '0' のとき ROOT のみを返す", () => {
+  it("ID が '0' なら、ルートを返す", () => {
     const folder = { id: "0", name: "All Files", pathCollection: { entries: [] } };
     expect(buildPath(folder)).toEqual({ fullPath: "\\share\\", relativePath: "" });
   });
 });
 ```
 
-ポイント:
-- **モック不要**。`jest.mock` は一切書かない。
-- `describe` + `test` で入力と期待値をそのまま書くだけ。
-- 複数の入力パターン（境界値・null・空文字）を `test` を並べて網羅する。
+**Redux のスライス**（実例: `src/redux/slices/impersonation.test.ts`）
+本物のストアを作り、`dispatch` して、`getState()` を確かめます。
+
+```ts
+import { configureStore } from "@reduxjs/toolkit";
+import { startImpersonation, userSliceReducer } from "@/redux/slices/userSlice";
+
+describe("startImpersonation", () => {
+  it("システム管理者でなければ、開始できない", async () => {
+    const store = configureStore({ reducer: { user: userSliceReducer } });
+    await store.dispatch(startImpersonation("u001"));
+    expect(store.getState().user.impersonation).toBeUndefined();
+  });
+});
+```
+
+> **最低限これだけ**: 「準備 → 操作 → 確認」の形で、**正常な 1 件と、そうでない 1 件**。
+> 入力の組み合わせをすべて並べようとすると、キリがありません。**境目の値**（6.2）を優先します。
 
 ---
 
-### パターンB テンプレート（props だけ）
+# 第 2 部 道具を覚える
 
-`src/components/ss/PathBar.test.tsx` が実例です。
+## 3. 画面のテスト
+
+流れは「**描画する → 要素を探す → 操作する → 確かめる**」です。本物のブラウザではなく、jsdom（擬似ブラウザ）の中に描画します。
+
+### 3.1 全体の例
 
 ```tsx
 import { jest } from "@jest/globals";
 import { screen } from "@testing-library/react";
 import { setup } from "@test-utils";
-import { PathBar } from "./PathBar";
+import { SharedAreaFilter } from "@/components/ss/SharedAreaList";
 
-// PathBar が内部で使う UI 依存だけモックする（共有モックを1行で有効化）
-jest.mock("@/components/ui/tooltip");
-
-const baseProps = {
-  relativePath: "",
-  canGoBack: true,
-  onGoBack: jest.fn(),
-  /* …必要な props を全部デフォルトで用意 */
-};
-
-const render = (overrides = {}) => setup(<PathBar {...baseProps} {...overrides} />);
-
-describe("PathBar", () => {
-  it("戻るボタンを押すと onGoBack が呼ばれる", async () => {
-    const onGoBack = jest.fn();
-    const { user } = render({ onGoBack });
-    await user.click(screen.getByLabelText("戻る"));
-    expect(onGoBack).toHaveBeenCalledTimes(1);
+describe("SharedAreaFilter", () => {
+  it("入力した文字が onChange に渡る", async () => {
+    const onChange = jest.fn();                                        // ① 準備: 偽の関数
+    const { user } = setup(<SharedAreaFilter value="" onChange={onChange} />); //    描画
+    await user.type(screen.getByLabelText("My Collaboration を絞り込み"), "a"); // ② 操作
+    expect(onChange).toHaveBeenCalledWith("a");                        // ③ 確認
   });
 });
 ```
 
-ポイント:
-- **テスト対象（PathBar）自身は mock しない**。それが内部で使う依存（tooltip 等）だけ mock する。
-- `baseProps` に**全 props のデフォルト**を置き、テストごとに必要な分だけ上書きする。
+### 3.2 描画する
 
-### パターンC テンプレート（Redux + Router 付き）
+`render` は直接使わず、このリポの道具（`@test-utils`）を使います。
 
-`src/pages/UserEdit.test.tsx` / `src/pages/SS.test.tsx` が実例です。
+| 道具 | 使うとき | 戻り値 |
+|---|---|---|
+| `setup(ui)` | ストアを使わない部品 | `{ user, ...描画結果 }` |
+| `setupWithStore(ui, { reducers, preloadedState })` | `useSelector` を使う部品 | 上に加えて `{ store, dispatchSpy }` |
+
+`setupWithStore` は、本物のストアと `MemoryRouter` を用意します。`reducers` には、**対象が読むスライスだけ**渡します。
+
+### 3.3 要素を探す
+
+`screen` は「いま描画されている画面全体」です。**人が画面を見るときの手がかり**で探します。上から順に検討します。
+
+| 優先 | 書き方 | 手がかり |
+|---|---|---|
+| 1 | `getByRole("button", { name: "保存" })` | 役割と名前 |
+| 2 | `getByLabelText("戻る")` | `aria-label`、`<label>` |
+| 3 | `getByText("保存")` | 表示されている文字 |
+| 4 | `getByTitle("…")` | `title` 属性 |
+| 最後 | `getByTestId("select")` | `data-testid`（主に偽物の部品に付ける） |
+
+先頭の言葉で、**見つからないときの動き**が変わります。
+
+| 書き方 | 見つからないとき | 使いどころ |
+|---|---|---|
+| `getBy…` | その場で失敗 | あるはずの要素 |
+| `queryBy…` | `null` | **無いことの確認** |
+| `findBy…` | 出るまで待つ | あとから出る要素（5 章） |
+
+2 つ以上あるときは `getAllBy…`（配列）を使います。
+
+### 3.4 操作する
+
+`setup` が返す `user` を使います。**必ず `await` を付けます。**
+
+| 書き方 | 操作 |
+|---|---|
+| `await user.click(el)` | クリック |
+| `await user.type(el, "abc")` | 入力 |
+| `await user.clear(el)` | 入力欄を空にする |
+| `await user.selectOptions(el, "c1")` | `<select>` の選択 |
+
+> **最低限これだけ**: `getByRole` か `getByText` で探し、「無いこと」は `queryBy`、操作は `await`。
+> 探し方の正解を追求すると、キリがありません。**人が読める手がかりで一意に取れれば**十分です。
+
+---
+
+## 4. モック
+
+### 4.1 モックとは
+
+**テスト対象が使っている別の部品を、偽物に差し替えること**です。理由は 3 つあります。
+
+1. 本物が jsdom で**動かない**（Radix のメニュー、Box の画面など）
+2. 本物を**呼びたくない**（通信、画面の移動など）
+3. **呼ばれたかを確かめたい**（トーストなど）
+
+**テスト対象そのものは、偽物にしません。** 偽物にすると、何も確かめていないことになります。
+
+### 4.2 偽の関数
+
+`import { jest } from "@jest/globals";` してから使います。
+
+| 書き方 | 役割 |
+|---|---|
+| `jest.fn()` | 何もせず、呼ばれた回数と引数を記録する |
+| `.mockReturnValue(v)` | `v` を返す |
+| `.mockResolvedValue(v)` / `.mockRejectedValue(e)` | 成功する / 失敗する Promise を返す |
+| `.mockImplementation(fn)` | 呼ばれたら `fn` を実行する |
+| 各名前の末尾に `Once` | **次の 1 回だけ**。ほかのテストに影響が残りにくい |
+| `jest.spyOn(obj, "method")` | 本物を見張る。上の指定を足すと差し替えられる。終わったら `mockRestore()` |
+
+**注意: このリポは、モックの記録を自動で消しません。** 呼ばれた回数は、同じファイルの次のテストに残ります。
+回数を確かめるなら、`beforeEach(() => jest.clearAllMocks())` を入れます。
+
+| 掃除 | 消えるもの |
+|---|---|
+| `jest.clearAllMocks()` | 呼び出しの記録 |
+| `jest.resetAllMocks()` | 記録と、設定した戻り値 |
+| `jest.restoreAllMocks()` | `spyOn` を本物に戻す |
+
+### 4.3 ファイルごと差し替える
+
+`jest.mock("@/パス")` は、そのファイルを丸ごと偽物にします。**書かなければ、本物が使われます。**
+
+| # | 方法 | 偽物の中身 | 向いている場面 |
+|---|---|---|---|
+| ① | `jest.mock("@/x")`（`__mocks__` なし） | 自動生成。関数は `undefined` を返し、部品は何も出さない | 呼ばれたかだけ見たい |
+| ② | `jest.mock("@/x", () => ({ … }))` | その場に書いた内容 | そのテストだけで使う |
+| ③ | `__mocks__` ファイル + `jest.mock("@/x")` | そのファイルの内容 | 複数のテストで使い回す |
+| ④ | `jest.spyOn` | 1 つのメソッドだけ偽物 | 1 か所だけ失敗させたい |
+| ⑤ | `jest.config.ts` の `moduleNameMapper` | `test/mocks/` の内容 | 全テスト共通（**テストには何も書かない**） |
+
+**② の例**
 
 ```tsx
-import { jest } from "@jest/globals";
-import { screen, waitFor } from "@testing-library/react";
-import { setupWithStore } from "@test-utils";
-import { UserEdit } from "./UserEdit";
-import { userSliceReducer } from "@/redux/slices/userSlice";
-
-// このテストでモックする依存（実体は src/**/__mocks__）
-jest.mock("@/components/ui/select");
-jest.mock("@/components/ui/sonner");
-jest.mock("@/redux/slices/userSlice");
-
-const makeStore = (userPreload = {}) =>
-  setupWithStore(<UserEdit />, {
-    reducers: { user: userSliceReducer },        // 対象が読むスライスだけ
-    preloadedState: { user: { isLogin: true, ...userPreload } },
-  });
-
-describe("UserEdit", () => {
-  it("初期表示される", async () => {
-    makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("auto-complete-single")).toBeInTheDocument(),
-    );
-  });
-});
-```
-
----
-
-## 3. `setup` と `setupWithStore` の使い分け
-
-どちらも `test/test-utils/` にあります。
-
-- **`setup(ui, options?)`** … `render` + `userEvent` をまとめただけ。戻り値 `{ user, ...RTLクエリ }`。
-  → Redux も Router も要らないコンポーネントはこれ。
-- **`setupWithStore(ui, { reducers, preloadedState? })`** … 上記に加えて
-  - 渡した `reducers` から**本物のストア**を組み立てる（reducer はモックしない）
-  - `<Provider>` と `<MemoryRouter>` でラップ
-  - `dispatch` を spy 化
-  - 戻り値 `{ user, store, dispatchSpy, ...RTLクエリ }`
-
-`reducers` には**テスト対象が `useSelector` で読むスライスだけ**渡せば OK。
-`preloadedState` は渡したスライスの一部だけ上書きできます。
-
----
-
-## 4. すでに用意済みの共有モック（`jest.mock("@/…")` で有効化）
-
-下記は `src/**/__mocks__/` に実体があります。使いたいテストで `jest.mock("そのパス")` を**1行**書けば有効になります。
-
-| `jest.mock(...)` するパス | テストでの見え方 |
-|---|---|
-| `@/components/layout/Layout` | `children` をそのまま描画（`data-testid="layout-mock"`） |
-| `@/components/ui/select` | ネイティブ `<select data-testid="select">`。`user.selectOptions(el, value)` |
-| `@/components/ui/radio-group` | `data-testid="radio-group"` + `<input type=radio>` |
-| `@/components/ui/dialog` | `open` のときだけ `children` を描画（`data-testid="dialog"`） |
-| `@/components/ui/tooltip` | Provider/Trigger は素通し、`TooltipContent` は非表示 |
-| `@/components/ui/tabs` / `@/components/ui/dropdown-menu` | ラッパは素通しの簡易版 |
-| `@/components/ui/sonner` | `toast` は呼び出し記録用。`expect(toast.error).toHaveBeenCalledWith(...)` |
-| `@/components/common/Confirm/ConfirmButton` | クリックで `onHandle` を呼ぶ `<button>` |
-| `@/components/common/Pagination/Pagination` / `@/components/common/LoadingOverlay` | 簡易スタブ |
-| `@/components/common/AutoComplete/AutoCompleteSingle` | `<select data-testid="auto-complete-single">`（option: `""`, `"c1"`） |
-| `@/components/common/AutoComplete/AutoCompleteMulti` | `<select data-testid="auto-complete-multi">` |
-| `@/redux/slices/userSlice` / `@/redux/slices/permissionSlice` | thunk は `jest.fn()`、selector / reducer は本物（`jest.requireActual`） |
-
-`jest.config.ts` の `moduleNameMapper` で**常時固定**されているインフラ（書かなくてよい）:
-
-| 固定モック | テストでの見え方 |
-|---|---|
-| `react-router` | `useNavigate`/`useParams`/`useLocation` 等。下記の global で制御 |
-| `lucide-react` | 各アイコン → `data-testid="<アイコン名のケバブ>"`（`ChevronUp` → `"chevron-up"`） |
-| CSS / `.css.ts` / 画像 | 空スタブ |
-
-### react-router の制御（global 変数）
-
-```ts
-(globalThis as any).mockParams = { rootFolderId: "370613768434" }; // useParams() の戻り
-const mockNavigate = (globalThis as any).mockNavigate;             // useNavigate() の中身
-expect(mockNavigate).toHaveBeenCalledWith("/job/ShareArea/xxx");
-```
-
----
-
-## 5. まだモックが無い依存をモックしたいとき
-
-### (a) そのテストだけで使う → その場に factory を書く
-
-```tsx
-jest.mock("@/components/common/BoxManager/BoxManager", () => ({
-  BoxManager: () => <div data-testid="box-manager" />,
+jest.mock("@/components/common/Information/Information", () => ({
+  Information: () => <div data-testid="information" />,   // 「置かれている」ことだけ分かればよい
 }));
 ```
 
-### (b) 複数テストで使い回す → `__mocks__/` に置いて1行で呼ぶ
+`jest.mock` は、書いた位置に関係なく**ファイルの先頭で実行されます**。`() => ({ … })` の中から、外で作った変数を使わないでください。
 
-1. 本体の隣に同名ファイルを作る。例: `src/components/foo/__mocks__/Foo.tsx`
-   ```tsx
-   import React from "react";
-   /* eslint-disable @typescript-eslint/no-explicit-any */
-   export const Foo = (props: any) => <div data-testid="foo" {...props} />;
-   export default Foo;
-   ```
-2. 使うテストで有効化:
-   ```ts
-   jest.mock("@/components/foo/Foo");   // factory 無し → 隣の __mocks__/Foo.tsx を使う
-   ```
+### 4.4 どれを選ぶか
 
-モックを書くコツ:
-- **見た目専用の要素は何も描画しない（`() => null`）。** 余計な DOM を作らない（例: `select` の `SelectTrigger`/`SelectValue`）。
-- **テストで掴みたい要素にだけ `data-testid` を付ける。**
-- **実体を一部だけ流用する manual mock は `jest.requireActual` を使う**（`from "../foo"` の再 export は自分自身に解決して無限ループになる。`__mocks__/userSlice.ts` 参照）。
+```
+本物のままでテストできる？
+ ├─ はい → モックしない
+ └─ いいえ
+      ├─ router / アイコン / CSS          → ⑤ 設定済み。何もしない
+      ├─ 4.5 の表にある                   → ③ 1 行書くだけ
+      ├─ 1 メソッドの結果だけ変えたい     → ④
+      ├─ 呼ばれたかだけ見たい             → ①
+      └─ それ以外                         → ②（2 回目に同じものを書きたくなったら ③ へ）
+```
 
----
+### 4.5 用意済みの偽物
 
-## 6. よくあるエラーと対処
+**1 行書けば使えるもの（③）**
 
-| 症状 | 原因 / 対処 |
+| `jest.mock(…)` に書くパス | テストでの見え方 |
 |---|---|
-| `In HTML, <div> cannot be a child of <select>` | モックがネイティブ要素の中に別の DOM を入れている。見た目要素は `() => null` にする |
-| `... not wrapped in act(...)` | 非同期更新を待っていない。`await waitFor(() => expect(...))` で待つ |
-| `The requested module 'react' does not provide an export named 'XxxProps'` | 型を値として import している。`import type { XxxProps } from "react"` に直す |
-| `Maximum call stack size exceeded`（`__mocks__` 読み込み時） | manual mock が `from "../foo"` で自分を再 import している。`jest.requireActual("../foo")` に変える |
-| `Unable to find element [data-testid=...]` | その依存を `jest.mock` し忘れている、または testid 違い。冒頭の `jest.mock` 行を確認 |
-| モックが効かない/実体が描画される | 対象の `jest.mock("@/…")` を書いたか確認（CJS では書かないと実体が使われる） |
+| `@/components/ui/select` | 普通の `<select data-testid="select">` |
+| `@/components/ui/radio-group` | `<input type="radio">` |
+| `@/components/ui/dialog` | `open` のときだけ中身を出す |
+| `@/components/ui/tooltip` | 中身を素通し。説明の文は出ない |
+| `@/components/ui/tabs`、`@/components/ui/dropdown-menu` | 素通しの簡易版 |
+| `@/components/ui/sonner` | `toast` の呼び出しを記録 |
+| `@/components/layout/Layout` | `children` をそのまま出す |
+| `@/components/common/Confirm/ConfirmButton` | 押すと、確認なしで `onHandle` を呼ぶ |
+| `@/components/common/AutoComplete/AutoCompleteSingle` / `AutoCompleteMulti` | `<select>` |
+| `@/components/common/Pagination/Pagination`、`@/components/common/LoadingOverlay` | 簡易版 |
+| `@/redux/slices/userSlice`、`@/redux/slices/permissionSlice` | thunk（通信する処理）だけ偽物。selector と reducer は本物 |
+
+**自動で効いているもの（⑤）**
+
+| 対象 | テストでの扱い |
+|---|---|
+| `react-router` | `globalThis.mockParams` で URL の値を指定し、`globalThis.mockNavigate` で移動先を確かめる |
+| `lucide-react` | アイコンは `data-testid="chevron-up"` のような要素になる。**一覧に無いアイコンは `undefined`**（8.2） |
+| CSS、画像 | 空 |
+
+```ts
+(globalThis as any).mockParams = { rootFolderId: "370613768434" };  // useParams() が返す値
+expect((globalThis as any).mockNavigate).toHaveBeenCalledWith("/job/ShareArea");
+```
+
+### 4.6 `__mocks__` ファイルを作る
+
+1. **本物と同じフォルダの `__mocks__/` に、同じファイル名**で置く（`ui/select.tsx` → `ui/__mocks__/select.tsx`）。
+2. テストに `jest.mock("@/components/ui/select");` と書く。
+3. **本物と同じ名前で export** し、**同じ props を受け取る**。
+4. 見た目だけの部品は `() => null`、中身を通すだけの部品は `({ children }) => <>{children}</>` にする。
+
+一部だけ偽物にするときは、`jest.requireActual` で本物を取り出します（手本: `src/redux/slices/__mocks__/userSlice.ts`）。
+
+```ts
+const actual = jest.requireActual("../userSlice");   // from "../userSlice" と書くと、自分自身を読んで無限ループになる
+
+export const userSelector = actual.userSelector;      // 読むだけのものは本物
+export const getUserList = jest.fn((arg) => ({ type: "getUserList", payload: arg }));  // 通信する処理は偽物
+```
+
+本体に thunk を足して、そのスライスを偽物にしているテストがあれば、`__mocks__` にも足します。
+
+> **最低限これだけ**: **本物で動くなら、偽物にしない。** 使うときは、テストの先頭に `jest.mock` を明示する。
+> 依存を前もって全部偽物にしようとすると、キリがありません。**動かなかったものだけ**で十分です。
 
 ---
 
-## 7. 非同期テストの読み方・書き方（Promise が出てきたら）
+## 5. 非同期のテスト
 
-「Promise が絡むと途端に分からなくなる」を解消するための節です。
-**このリポの非同期テストは、必ず「① 準備 → ② 操作 → ③ 待つ」の3層に分解できます。**
+### 5.1 なぜ待つのか
 
-### なぜ `await` が要るのか（核心）
-
-ボタンを押した**直後**には、まだ `toast` も画面更新も起きていません。
+ボタンを押した直後には、通信の結果も、画面の更新も、まだ起きていません。
 
 ```
-クリック → ハンドラ実行 → await dispatch(...) → Promise解決 → catch/then → toast / 再描画
-         └─ ここまで同期 ─┘            └─ ここから先は「次の tick 以降（＝未来）」に起きる ─┘
+クリック → 処理の開始 → （ここから先はあとで起きる） → 結果が返る → 画面の更新・トースト
 ```
 
-`toast.error` や DOM 更新は **Promise が解決した後（未来）** に起きます。
-だから押した直後に `expect` すると必ず失敗する。
-`await waitFor(...)` は「**まだなら少し待って再チェック**」を繰り返して、この未来を待つ道具です。
+押した直後に `expect` すると失敗します。**起きるまで待つ**必要があります。
 
-### 3層分解の実例（`UserEdit.test.tsx` の「API 失敗」テスト）
+### 5.2 使うのは 4 つ
+
+| 書き方 | していること | 段階 |
+|---|---|---|
+| `.mockResolvedValueOnce(x)` / `.mockRejectedValueOnce(e)` | 通信の成功 / 失敗を作る（本物は呼ばない） | ① 準備 |
+| `await user.click(…)` | 操作と、その直後の再描画を待つ | ② 操作 |
+| `await act(async () => { … })` | 手動で呼んだ処理の再描画を待つ（まれ） | ② 操作 |
+| `await waitFor(() => expect(…))` | `expect` が通るまで、繰り返し確かめる | ③ 確認 |
+
+### 5.3 例: 通信が失敗したら、トーストを出す
+
+`src/pages/UserEdit.test.tsx` の形です（`makeStore` は、そのファイルの中で画面を描画する関数です）。
 
 ```tsx
-it("API が Error をスローすると そのメッセージを toast.error に渡す", async () => {
-  // ① 準備: API を「失敗する Promise」に差し替える（本物の API は呼ばない）
-  const spy = jest.spyOn(SearchSetApi.prototype, "clearSearchSet")
-    .mockRejectedValueOnce(new Error("APIタイムアウト"));
+// ① 準備: API を「失敗する Promise」にする
+const spy = jest.spyOn(SearchSetApi.prototype, "clearSearchSet")
+  .mockRejectedValueOnce(new Error("APIタイムアウト"));
+const { user } = makeStore();
 
-  const { user } = makeStore();
+// ② 操作
+await user.click(screen.getByText("リセット"));
 
-  // ② 操作: ボタンを押す。await は「クリックによる再描画が一通り終わるまで」待つ
-  await user.click(screen.getByText("リセット"));
+// ③ 確認: 失敗が返って、トーストが出るまで待つ
+await waitFor(() => {
+  expect(toast.error).toHaveBeenCalledWith(
+    "検索条件のリセットに失敗しました",
+    expect.objectContaining({ description: "APIタイムアウト" }),
+  );
+});
 
-  // ③ 待つ: 中の expect が通るまでリトライしながら待つ
-  //    （失敗 Promise 解決 → catch → toast.error が呼ばれる、までのタイムラグを吸収）
-  await waitFor(() => {
-    expect(toast.error).toHaveBeenCalledWith(
-      "検索条件のリセットに失敗しました",
-      expect.objectContaining({ description: "APIタイムアウト" }),
-    );
+spy.mockRestore();   // 後片付け
+```
+
+### 5.4 よくある間違い
+
+| 間違い | 起きること |
+|---|---|
+| `user.click` の `await` を忘れる | `act(...)` の警告が出る、結果が不安定になる |
+| 待たずに `expect` する | まだ起きていないので失敗する |
+| `waitFor` の中に `expect` が無い | 何も待たずに通る |
+| `waitFor` で「呼ばれて**いない**こと」を確かめる | 待つ前に通ってしまう。先に、起きるはずの別の変化を待つ |
+
+> **最低限これだけ**: **成功と失敗の 2 件**を書き、結果は `await waitFor` で待つ。
+> 通信のタイミングの組み合わせは、キリがありません。**古い返事が新しい表示を上書きすると困る箇所**だけ追加します（実例 9.8）。
+
+---
+
+# 第 3 部 自分で設計する
+
+## 6. 何をテストするか
+
+テストの項目は、次の形の文です。
+
+> **「（入口）がこうなら、（出口）はこうなる」**
+
+- **入口**: 動きを変えるもの（props、ストア、URL、操作、通信の結果）
+- **出口**: 外から確かめられるもの（表示、呼ばれる関数、状態の変化）
+
+画面を眺めて考えると「ボタンを押すと呼ばれる」しか浮かびません。**仕様を読み、コードを上から読んで拾います。**
+
+### 6.1 仕様を探す
+
+期待する値は、**仕様**から決めます。上から順に探します。
+
+1. `docs/` の `spec-*.md`、`design-*.md`、`screen-spec-*.md`
+2. テストケース表（`docs/test-cases-*.md`）
+3. 本体のコメントと、コミットの記録（`git log -p -- ファイル`）
+4. **どこにも無ければ、依頼した人か、そのコードの担当者に聞く**
+
+聞けないうちに書くときは、テスト名に「（現状の動き）」と付けて、仕様と区別します。
+仕様と実際の動きが違ったら、**テストを実際に合わせず、違いを報告します**。
+
+### 6.2 コードから項目を拾う
+
+次の言葉に印を付けます。**印 1 つから、右の項目ができます。**
+
+**入口**
+
+| コードの言葉 | 変えて試すもの |
+|---|---|
+| `props` | 渡す / 渡さない / 違う値 |
+| `useSelector` | ストアの状態（読み込み前、権限なし、0 件） |
+| `useParams`、`useLocation` | URL（正しい / 無い / でたらめ） |
+| `useState` | 初期の状態と、変わったあと |
+| 通信の結果 | 成功、失敗、空 |
+
+**分かれ道**
+
+| コードの言葉 | 最低限のケース |
+|---|---|
+| `if`、`? :`、`a && <X />` | 真と偽 |
+| `\|\|`、`&&` でつないだ条件 | **条件を 1 つずつ**崩した場合と、全部そろった場合 |
+| `??`、`?.`、デフォルト値 | 値が無いとき |
+| `switch` | `case` ごとと `default` |
+| `>`、`<`、`.length`、`.min`、`.max` | **境目の値**と、その隣 |
+| `trim()` | 空白だけ、前後の空白 |
+| `map`、`slice`、`join` | 0 件、1 件、2 件、3 件以上 |
+| `filter`、`find`、`some` | 当てはまる、当てはまらない、混ざる |
+| 正規表現 | 合う、合わない、惜しい |
+
+**出口**
+
+| コードの言葉 | 確かめ方 |
+|---|---|
+| 画面の `{値}` | `getByText`、`toHaveTextContent` |
+| `return null` | `queryBy…` で無いこと |
+| `disabled` | `toBeDisabled()` |
+| `onXxx(…)` | `toHaveBeenCalledWith`（**引数まで**） |
+| `dispatch(…)` | ストアの状態（または `dispatchSpy`） |
+| `navigate(…)`、`toast.…` | 偽物の呼び出し引数 |
+
+`await`、`.then`、`catch` があれば、**成功と失敗の 2 件**です。
+
+### 6.3 コードに書かれていないことを足す
+
+| 自分への質問 | 見つかる不具合 |
+|---|---|
+| 2 回やったら？ | 二重送信 |
+| 途中でやめたら？ | 取り消したのに値が残る |
+| 順番が違ったら？ | 読み込み前の操作、古い返事の上書き |
+| 対象が変わったら？ | 前の対象の表示が残る |
+| 権限の無い人が来たら？ | 見えてはいけないものが見える |
+
+### 6.4 どこに書くか
+
+| 確かめたいこと | 書く場所 | 手本 |
+|---|---|---|
+| 計算、変換、入力チェック | 関数のテスト | `ssHelpers.test.ts` |
+| 状態の変わり方（順序、操作の組み合わせ） | スライスのテスト | `impersonation.test.ts` |
+| hook の動き | hook のテスト | `useAreaAdminGate.test.tsx` |
+| 表示の出し分け、押すと何が起きるか | 部品のテスト | `PathBar.test.tsx` |
+| 部品どうしのつながり、画面の流れ | ページのテスト | `SS.test.tsx` |
+
+**表の上のほうで確かめられることは、上で確かめます。** 準備が少なく、速く、原因が分かりやすいためです。同じことを 2 か所で細かく確かめません。
+
+### 6.5 並べて、書き始める
+
+1. 項目を `it.todo("〜のとき、〜になる")` で書き出す（中身が無くても実行でき、一覧に出ます）。
+2. **壊れたら困る順**に並べる: 権限 > データの更新・削除 > 表示。
+3. 上から中身を書く。
+
+**書かなくてよいもの**: 色や余白、ライブラリ自体の動き、型で保証されていること。
+
+> **最低限これだけ**: **正常な流れ、条件で出なくなる場合、壊れたら困る操作**。期待値を実行結果のコピーで決めない。
+> 項目は際限なく出せて、キリがありません。**「これが壊れたまま出荷されたら困るか」**で線を引き、迷うものは `it.todo` で残します。
+
+---
+
+## 7. 1 ファイルを書き切る
+
+テストの無い部品を渡されたつもりで、最後まで通します。
+題材は、`src/components/common/Impersonation/Impersonation.tsx` の `ImpersonationBanner`（擬似ログイン中に出る帯）です。
+
+### 7.1 読んで、項目を出す
+
+```tsx
+const impersonation = useSelector(userSelector.impersonationSelector());
+const loginUser = useSelector(userSelector.loginUserSelector());
+const { stop } = useImpersonation();
+
+if (!impersonation) return null;
+// …「擬似ログイン中: {loginUser.user_cd}（{loginUser.disp_name}）として表示 / 本人: {original.user_cd}」
+<Button size="sm" variant="outline" onClick={stop}>解除</Button>
+```
+
+仕様（`docs/design-impersonation.md`）と、`if`、画面の `{値}`、`onClick` から、3 項目になります。
+
+- 擬似ログインしていないときは、何も表示しない
+- 擬似ログイン中は、誰として表示しているかと、本人を出す
+- 「解除」を押すと、本人に戻り、帯が消える
+
+### 7.2 偽物と準備を決める
+
+対象の **`import` と、呼んでいる hook** を 1 つずつ見ます。hook は**中身も開きます**。
+
+| 見つけたもの | 判断 |
+|---|---|
+| `useSelector` が 2 つ | ストアが要る → `setupWithStore`。`impersonation` と `loginUserInfo` を用意する |
+| `useImpersonation` の中の `useNavigate`、`useLocation` | router は共通の偽物。何もしない |
+| 同じく `dispatch(userActions.stopImpersonation())` | 通信しない reducer。**本物のまま**、ストアの変化を確かめる |
+| `Button` | 本物のまま |
+| `UserRoundCog`（アイコン） | 共通の偽物に無い名前（7.4） |
+
+準備する値の形は、その値を読む selector と reducer を `userSlice.ts` で見て決めます。
+
+### 7.3 書く
+
+同じフォルダの `Impersonation.test.tsx` に書きます。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setupWithStore } from "@test-utils";
+
+import type { UserInfo } from "@/api";
+import { ImpersonationBanner } from "@/components/common/Impersonation/Impersonation";
+import { userSliceReducer } from "@/redux/slices/userSlice";
+
+jest.mock("lucide-react", () => ({ UserRoundCog: () => null }));
+
+const admin: UserInfo = {
+  user: { user_cd: "admin1", perm_cd: "admin" },
+  user_cd: "admin1",
+  disp_name: "管理者",
+};
+const target: UserInfo = { user_cd: "u002", disp_name: "鈴木" };
+
+const renderBanner = ({ impersonating }: { impersonating: boolean }) =>
+  setupWithStore(<ImpersonationBanner />, {
+    reducers: { user: userSliceReducer },
+    preloadedState: {
+      user: {
+        ...userSliceReducer(undefined, { type: "@@INIT" }),   // 初期状態を土台にする
+        loginUserCd: impersonating ? "u002" : "admin1",
+        loginUserInfo: impersonating ? target : admin,
+        impersonation: impersonating
+          ? { originalUserCd: "admin1", originalUserInfo: admin }
+          : undefined,
+      },
+    },
   });
 
-  spy.mockRestore(); // 差し替えた API を元に戻す（後片付け）
+describe("ImpersonationBanner", () => {
+  it("擬似ログインしていないときは、何も表示しない", () => {
+    renderBanner({ impersonating: false });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("擬似ログイン中は、誰として表示しているかと、本人を出す", () => {
+    renderBanner({ impersonating: true });
+    expect(screen.getByRole("status")).toHaveTextContent("擬似ログイン中: u002（鈴木）");
+    expect(screen.getByRole("status")).toHaveTextContent("本人: admin1");
+  });
+
+  it("解除を押すと、本人に戻り、帯が消える", async () => {
+    const { user, store } = renderBanner({ impersonating: true });
+    await user.click(screen.getByRole("button", { name: "解除" }));
+    expect(store.getState().user.loginUserCd).toBe("admin1");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 });
 ```
 
-### このリポに出てくる非同期は4つだけ
+### 7.4 失敗を直す
 
-| 書き方 | 何を待つ / している | 層 |
-|---|---|---|
-| `await user.click(...)` / `await user.type(...)` | 操作による**再描画の完了**を待つ。クリック・入力系は全部これ | ② |
-| `await waitFor(() => expect(...))` | **expect が通るまで**リトライしながら待つ（非同期結果の検証） | ③ |
-| `.mockResolvedValueOnce(x)` / `.mockRejectedValueOnce(e)` | API/thunk を**成功/失敗する Promise に偽装**する（本物は呼ばれない） | ① |
-| `await act(async () => { cb() })` | 手動でコールバック（ResizeObserver 等）を発火させ**再描画を待つ** | ② |
+`jest.mock("lucide-react", …)` の行が無いと、次のエラーになります。
 
-> `mockResolvedValueOnce` / `mockRejectedValueOnce` の **`Once`** は「**次の1回だけ**」その値を返す意味。
-> 2回目以降は元の挙動に戻る。連続で別の結果を試したいときに `.mockResolvedValueOnce(...).mockRejectedValueOnce(...)` と繋げる。
+```
+Element type is invalid: expected a string … but got: undefined.
+Check the render method of `ImpersonationBanner`.
+```
 
-### 読むときのコツ
+「`ImpersonationBanner` が使っている何かの部品が `undefined`」という意味です。`import` している部品を順に疑うと、偽物の lucide に `UserRoundCog` が無いと分かります。
+いくつものテストで使うアイコンなら、`test/mocks/lucideReactMock.tsx` に足すほうが向いています。
 
-- `await` を見たら **「② 操作の完了待ち」か「③ 結果待ち」のどっちか** と判断する。
-- `mockResolved/Rejected` を見たら **「① 準備。本物の API は呼ばれていない」** と読む。
-- **この3分類だけで、このリポの非同期テストは全部読めます。**
+### 7.5 壊して確かめる
 
-### やりがちな失敗
+**成功しただけでは、テストが正しいとは言えません。** 何も確かめていないテストも成功します。
 
-| やりがち | どうなる | 正しくは |
-|---|---|---|
-| `user.click(...)` の `await` を付け忘れる | `act(...) warning`、たまに flaky | 操作系は必ず `await` |
-| `waitFor` を使わず直後に `expect` | まだ Promise 未解決で**必ず失敗** | `await waitFor(() => expect(...))` で待つ |
-| `waitFor` の中で `expect` を呼ばない | 何も待たずすぐ通ってしまう（無意味） | `waitFor` の中身は**必ず expect** |
-| `mockResolvedValue`（Once 無し）で毎回同じ値 | 別テストに値が漏れて干渉 | 1回限りなら `...Once`、毎回なら `beforeEach` で設定 |
+1. テストが成功することを確かめる。
+2. **本体をわざと壊す。**
+3. 該当するテストが**失敗する**ことを確かめる。
+4. 本体を元に戻し、`git diff` で戻ったことを確かめる。
 
-> 補足: `await expect(fn()).resolves/.rejects.toThrow()` という書き方も Jest にはありますが、
-> **このリポでは使っていません**（UI 経由で結果を検証する `waitFor` 方式に統一）。
-> 純粋関数（`ssHelpers` など）は同期なので `await` 自体が不要です。
+| 壊し方 | 失敗するはずのテスト |
+|---|---|
+| `onClick={stop}` → `onClick={() => {}}` | 「解除を押すと…」（`Expected: "admin1"` / `Received: "u002"`） |
+| `return null` → `return <div role="status" />` | 「何も表示しない」 |
+
+次のようなテストは、`onClick` を壊しても**成功します**。操作しただけで、確かめていないためです。
+
+```tsx
+it("解除ボタンを押せる", async () => {
+  const { user } = renderBanner({ impersonating: true });
+  await user.click(screen.getByRole("button", { name: "解除" }));
+  // expect が無い
+});
+```
+
+壊しても成功したら、`expect` が足りないか、見ている場所が違います。
+
+> **最低限これだけ**: 書き終えたら、**いちばん大事な項目で 1 回壊す**。
+> すべての行を壊すと、キリがありません。権限と、データの更新・削除に関わる項目は、必ず壊して確かめます。
 
 ---
 
-## 8. 提出前チェックリスト
+# 第 4 部 引いて使う
 
-- [ ] テスト対象が内部で使う依存を、冒頭の `jest.mock("@/…")` で明示している
-- [ ] 使い回すものは `__mocks__`＋1行、固有のものはその場 factory、で書き分けている
-- [ ] `setup` / `setupWithStore` を使っている
-- [ ] `npx jest <そのファイル>` が green、かつ **console.error / warning が出ていない**
-- [ ] 非同期は `await waitFor` / `await user.xxx` で待っている
+## 8. 困ったとき
+
+### 8.1 調べ方
+
+| 知りたいこと | 方法 |
+|---|---|
+| 画面に何が出ているか | 失敗する行の直前に `screen.debug()` |
+| `getByRole` に何を指定するか | `logRoles(container)`（`container` は `setup` の戻り値、`logRoles` は `@testing-library/react` から） |
+| ストアの中身 | `console.log(store.getState().user)` |
+| 何が dispatch されたか | `console.log(dispatchSpy.mock.calls)` |
+| 1 件だけ動かす | `it.only(…)` または `-t "テスト名"` |
+| 出力が途中で切れる | `DEBUG_PRINT_LIMIT=30000 yarn jest ファイル名` |
+
+調べ終わったら、`console.log`、`screen.debug()`、`it.only` は消します。
+
+### 8.2 症状から引く
+
+| 症状 | 原因と対処 |
+|---|---|
+| `Element type is invalid … undefined` | 部品が `undefined`。偽物に export が足りない（アイコン、`__mocks__`） |
+| `xxx is not a function` | `__mocks__` に、使われている export が足りない |
+| `Unable to find element [data-testid=…]` | `jest.mock` の書き忘れか、testid の違い |
+| 偽物が効かない | `jest.mock` を書いたか。`__mocks__` の場所と名前が違うと、自動モックになる |
+| 本物の通信が走る | `jest.mock` の書き忘れ |
+| `... not wrapped in act(...)` | 非同期の更新を待っていない（5 章） |
+| `<div> cannot be a child of <select>` | 偽物が `<select>` の中に要素を出している。`() => null` にする |
+| `Maximum call stack size exceeded` | `__mocks__` が自分自身を読んでいる。`jest.requireActual` を使う |
+| `does not provide an export named 'XxxProps'` | 型を `import type` にする |
+| 単独では成功し、まとめると失敗する | 前のテストの記録や設定が残っている（4.2） |
+| 無いことを確かめたいのに失敗する | `getBy` ではなく `queryBy` |
+
+テストは型を検査せずに実行されます（`diagnostics: false`）。型が合わないだけでは失敗しないので、テスト内に `as never` などがある箇所もあります。本番のコードでは使いません。
+
+> **最低限これだけ**: エラーの **1 行目**を読み、`screen.debug()` で**実際の画面を見る**。推測で直し続けない。
+> スタックトレースの `node_modules` の行は、読み切ろうとするとキリがありません。
+> **30 分進まなければ人に聞きます。** 伝えるのは、エラーの 1 行目、対象のファイル、試したことの 3 つです。
 
 ---
 
-## 参考になる実例
+## 9. 実例集
+
+7 章のほかに、よく出る形をまとめます。**似たコードを書くときに、該当するものだけ読んでください。**
+
+| # | 形 | 学べること |
+|---|---|---|
+| 9.1 | 押せないボタン | 「呼ばれないはずのとき」も項目になる |
+| 9.2 | 文字の組み立て | 境目の件数と、テストで不具合を見つける例 |
+| 9.3 | 出し分け | `&&` は片方だけ満たす場合 |
+| 9.4 | 確認してから実行 | 取り消した場合 |
+| 9.5 | 連打 | 終わらない処理の作り方 |
+| 9.6 | 入力チェック | 画面なしで、ルールを 1 つずつ |
+| 9.7 | 入力ダイアログ | 成功と失敗の違い |
+| 9.8 | 非同期と対象の切り替え | 権限に関わる項目 |
+
+### 9.1 押せないボタン（`PathBar`）
+
+```tsx
+<Button onClick={onGoBack} disabled={!canGoBack} aria-label="戻る">
+```
+
+項目: 押すと呼ばれる／戻れないときは無効／**戻れないときは押しても呼ばれない**。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setup } from "@test-utils";
+import { PathBar } from "@/components/ss/PathBar";
+
+jest.mock("@/components/ui/tooltip");
+
+const props = {
+  relativePath: "", canGoBack: true, canGoForward: true,
+  onGoBack: jest.fn(), onGoForward: jest.fn(), onCopyPath: jest.fn(),
+  onOpenBox: jest.fn(), onOpenExplorer: jest.fn(),
+};
+
+it("戻れないときは、押しても onGoBack が呼ばれない", async () => {
+  const onGoBack = jest.fn();
+  const { user } = setup(<PathBar {...props} canGoBack={false} onGoBack={onGoBack} />);
+
+  expect(screen.getByLabelText("戻る")).toBeDisabled();
+  await user.click(screen.getByLabelText("戻る"));
+  expect(onGoBack).not.toHaveBeenCalled();
+});
+```
+
+### 9.2 文字の組み立てと、不具合の見つけ方（`PathBar`）
+
+```ts
+const pathSegments = relativePath.split("\\").filter(Boolean);
+const hasSplitPath = pathSegments.length > 1;                      // 境目は 1 と 2
+const middlePathDisplay = pathSegments.length > 2 ? … : "";         // 境目は 2 と 3
+```
+
+`> 1` と `> 2` があるので、**0、1、2、3 階層**の 4 件です。期待する表示は `\share\` のあとにパスをつないだものです。
+
+> **この例は、このガイドを書いた時点では失敗します。テストの書き間違いではなく、本体の不具合です。**
+> `\share\` の末尾に、もう 1 つ `\` が足されて表示されます。本体が直れば成功するようになります。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setup } from "@test-utils";
+import { PathBar } from "@/components/ss/PathBar";
+
+jest.mock("@/components/ui/tooltip");
+
+const props = {
+  relativePath: "", canGoBack: true, canGoForward: true,
+  onGoBack: jest.fn(), onGoForward: jest.fn(), onCopyPath: jest.fn(),
+  onOpenBox: jest.fn(), onOpenExplorer: jest.fn(),
+};
+
+it("3 階層のパスを、そのまま表示する", () => {
+  setup(<PathBar {...props} relativePath={"a\\b\\c"} />);
+  expect(screen.getByTitle("\\share\\a\\b\\c").textContent).toBe("\\share\\a\\b\\c");
+});
+```
+
+実行結果の `\share\\a\b\c` を期待値にコピーすると、**不具合を正しい動きとして固定してしまいます**。
+
+### 9.3 出し分け（`CollaboratorRow`）
+
+```tsx
+{isInherited && <CornerDownRight />}
+{collaborator.type === "department" ? <Building2 /> : <User />}
+{!canRemove ? <EyeOff /> : <ConfirmButton disabled={isBusy} … />}
+{canRemove ? <Select disabled={isBusy} … /> : <Badge>{ロール名}</Badge>}
+{isInherited && sourcePath && <TooltipText>{sourcePath}</TooltipText>}
+```
+
+| 項目 | もとの条件 |
+|---|---|
+| 削除できないとき、削除ボタンと選択欄が無く、ロール名が出る | `canRemove` が偽 |
+| 削除できるとき、削除ボタンと選択欄がある | `canRemove` が真 |
+| 処理中は、削除ボタンと選択欄が無効 | `disabled={isBusy}` |
+| 継承でパスがあれば表示する | 両方が真 |
+| 継承でなければ、パスがあっても表示しない | 片方だけ真 |
+| 継承でも、パスが無ければ表示しない | 片方だけ真 |
+| 部署と個人で、アイコンが違う | `? :` |
+
+手本は `src/components/ss/CollaboratorRow.test.tsx` です。
+
+### 9.4 確認してから実行（`CollaboratorRow`）
+
+```tsx
+if (nextRole === collaborator.role) return;       // 同じなら何もしない
+open();                                           // 違えば確認ダイアログ
+…
+if (!nextOpen) setPendingRole(collaborator.role);  // 閉じたら元に戻す
+```
+
+項目: 同じロールではダイアログが出ない／違えば出る／**取り消すと元に戻り、更新しない**／OK なら新しいロールで更新する。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setup } from "@test-utils";
+import { CollaboratorRow } from "@/components/ss/CollaboratorRow";
+
+jest.mock("@/components/ui/select");
+jest.mock("@/components/ui/tooltip");
+jest.mock("@/components/ui/dialog");
+
+const item = {
+  collaborator: {
+    id: "c1", type: "user" as const, name: "Alice", role: "viewer" as const,
+    canEdit: true, sourceFolderId: "f1",
+  },
+  isInherited: false,
+  canRemove: true,
+};
+
+it("キャンセルすると元のロールに戻り、更新しない", async () => {
+  const onUpdateRole = jest.fn();
+  const { user } = setup(
+    <CollaboratorRow item={item} isBusy={false} onUpdateRole={onUpdateRole} onRemove={jest.fn()} />,
+  );
+
+  await user.selectOptions(screen.getByTestId("select"), "editor");
+  await user.click(screen.getByRole("button", { name: "キャンセル" }));
+
+  expect(screen.getByTestId("select")).toHaveValue("viewer");
+  expect(onUpdateRole).not.toHaveBeenCalled();
+});
+```
+
+「対象が変わったら？」を当てると: この部品はロールを `useState` に写しているため、`item` のロールだけ差し替えても選択欄は古いままです。実際の画面では、親の `CollaborationPanel` がロール入りの `key` で行を作り直すので問題になりません。**親の `key` にロールが入っていること**が、守るべき項目になります。
+
+### 9.5 連打（`ConfirmDialog`）
+
+```tsx
+const handleOk = async () => {
+  await onHandle?.();        // 時間がかかる
+  onOpenChange?.(false);     // 終わってから閉じる
+};
+```
+
+項目: 成功すると閉じる／失敗すると閉じない／**処理中にもう一度押すと？**
+
+3 つ目は、このガイドを書いた時点では **2 回実行されます**（二重送信を防ぐ処理がありません）。次は現状の動きを書いたものです。直すと決めたら、期待値を `1` にしてから本体を直します。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setup } from "@test-utils";
+import { ConfirmDialog } from "@/components/common/Confirm/ConfirmDialog";
+
+jest.mock("@/components/ui/dialog");
+
+it("処理中に OK を 2 回押すと、2 回実行される（現状の動き）", async () => {
+  const onHandle = jest.fn(() => new Promise<void>(() => {}));   // 終わらない処理
+  const { user } = setup(<ConfirmDialog open onOpenChange={jest.fn()} onHandle={onHandle} />);
+
+  await user.click(screen.getByRole("button", { name: "OK" }));
+  await user.click(screen.getByRole("button", { name: "OK" }));
+
+  expect(onHandle).toHaveBeenCalledTimes(2);
+});
+```
+
+**終わらない Promise** は、処理中の状態を調べる定番の方法です。
+
+### 9.6 入力チェック（`userEditSchema`）
+
+画面を描画せず、スキーマだけで確かめます。**ルール 1 つにつき、はじかれる値を 1 つ**と、通る値を用意します。上限は「ちょうど」と「1 つ超え」の 2 件です。
+
+| ルール | 入力 | 期待 |
+|---|---|---|
+| `min(1)` | `""` | 必須のエラー |
+| `trim()` | `"   "` | 必須のエラー |
+| 1 バイト文字だけ | `"あいう"` | 1 バイト文字のエラー |
+| 記号だけは不可 | `"---"` | 記号だけのエラー |
+
+```ts
+import { userIdSchema, userUpdateSchema } from "@/pages/userEditSchema";
+
+const message = (value: string) => userIdSchema.safeParse(value).error?.issues[0].message;
+
+it("空白だけは、必須エラーになる", () => {
+  expect(message("   ")).toBe("ユーザーIDは必須です");
+});
+
+it("表示名は 100 文字まで", () => {
+  const dispName = userUpdateSchema.shape.dispName;
+  expect(dispName.safeParse("あ".repeat(100)).success).toBe(true);
+  expect(dispName.safeParse("あ".repeat(101)).success).toBe(false);
+});
+```
+
+### 9.7 入力ダイアログ（`ImpersonationDialog`）
+
+```tsx
+<Button type="submit" disabled={busy || !userCd.trim()}>
+…
+const ok = await startByCd(userCd);
+if (ok) { setUserCd(""); onOpenChange(false); }
+```
+
+項目: 空欄や空白だけでは押せない／成功すると閉じる／**失敗すると閉じず、入力が残る**。
+
+```tsx
+import { jest } from "@jest/globals";
+import { screen } from "@testing-library/react";
+import { setupWithStore } from "@test-utils";
+import { ImpersonationDialog } from "@/components/common/Impersonation/Impersonation";
+import { userSliceReducer } from "@/redux/slices/userSlice";
+
+jest.mock("@/components/ui/dialog");
+jest.mock("@/components/ui/sonner");
+
+const open = () => {
+  const onOpenChange = jest.fn();
+  const view = setupWithStore(<ImpersonationDialog open onOpenChange={onOpenChange} />, {
+    reducers: { user: userSliceReducer },
+    preloadedState: {
+      user: {
+        ...userSliceReducer(undefined, { type: "@@INIT" }),
+        loginUserCd: "admin1",
+        loginUserInfo: { user: { user_cd: "admin1", perm_cd: "admin" }, user_cd: "admin1" },
+      },
+    },
+  });
+  return { ...view, onOpenChange };
+};
+
+it("空白だけでは、開始できない", async () => {
+  const { user } = open();
+  await user.type(screen.getByLabelText("ユーザーコード"), "   ");
+  expect(screen.getByRole("button", { name: "開始" })).toBeDisabled();
+});
+
+it("存在しないユーザーなら、閉じずに入力が残る", async () => {
+  const { user, onOpenChange } = open();
+  const input = screen.getByLabelText("ユーザーコード");
+
+  await user.type(input, "no-such-user");
+  await user.click(screen.getByRole("button", { name: "開始" }));
+
+  expect(input).toHaveValue("no-such-user");
+  expect(onOpenChange).not.toHaveBeenCalled();
+});
+```
+
+### 9.8 非同期と対象の切り替え（`useAreaAdminGate`）
+
+SS 画面に入れるかを判定する hook です。
+
+```ts
+if (!rootFolderId || !userCd) return;               // そろうまで呼ばない
+let cancelled = false;
+dispatch(getMyCenterAreas(userCd)).unwrap()
+  .then(…)      // 管理者なら "allowed"、違えば "denied"
+  .catch(…)     // 失敗は "denied"
+return () => { cancelled = true; };                 // 古い返事は捨てる
+```
+
+| 項目 | もと |
+|---|---|
+| 値がそろわなければ、通信せず確認中 | `\|\|` |
+| 返事の前は確認中 | 非同期 |
+| 管理者なら許可、違えば拒否 | `.then` |
+| 一覧にその領域が無ければ拒否 | `.some` |
+| 取得に失敗したら拒否 | `.catch` |
+| 領域を切り替えた直後は、前の結果を使わない | 対象が変わったら？ |
+| 前の領域の返事が後から届いても上書きしない | `cancelled` |
+
+最後の 2 つは**権限の事故に直結する**ので、優先して書きます。手本は `src/hooks/useAreaAdminGate.test.tsx` です。
+
+---
+
+## 付録
+
+### 提出前のチェックリスト
+
+- [ ] 項目の期待値は、仕様から決めた
+- [ ] いちばん大事な項目は、本体を壊して失敗することを確かめた（本体は元に戻した）
+- [ ] 1 つの `it` は 1 つのことを確かめ、名前で保証の内容が分かる
+- [ ] 偽物は、テストの先頭の `jest.mock` で分かる
+- [ ] 回数を確かめるモックは、前のテストの記録が混ざらない
+- [ ] 非同期は `await` で待っている
+- [ ] `yarn jest ファイル名` が成功し、`console.error` や警告が出ていない
+- [ ] `console.log`、`screen.debug()`、`it.only` を消した
+- [ ] thunk を足したなら、`__mocks__` にも足した
+
+### 参考ファイル
 
 | 見たいもの | ファイル |
 |---|---|
-| **純粋関数のテスト（モック不要）** | `src/pages/ssHelpers.test.ts` |
-| **zod スキーマ・定数のテスト** | `src/pages/userEditSchema.test.ts` |
-| props だけ + 共有モック1行 | `src/components/ss/PathBar.test.tsx` |
-| props だけ + ConfirmButton の2段階確認フロー | `src/components/ss/CollaboratorRow.test.tsx` |
-| 共有モック複数 + 実体 ConfirmButton + ダイアログ | `src/components/ss/CollaborationPanel.test.tsx` |
-| 共有モック + その場 factory（子コンポーネント） | `src/pages/SS.test.tsx` |
-| Redux + Router ページ | `src/pages/UserEdit.test.tsx` |
-| `__mocks__` の書き方（requireActual 含む） | `src/redux/slices/__mocks__/userSlice.ts`, `src/components/ui/__mocks__/select.tsx` |
-| ヘルパー本体 | `test/test-utils/setup.tsx`, `test/test-utils/setupWithStore.tsx` |
+| 関数のテスト | `src/pages/ssHelpers.test.ts`、`src/pages/userEditSchema.test.ts` |
+| スライスのテスト | `src/redux/slices/impersonation.test.ts` |
+| props だけの部品 | `src/components/ss/PathBar.test.tsx` |
+| 確認ダイアログを含む部品 | `src/components/ss/CollaboratorRow.test.tsx`、`src/components/ss/CollaborationPanel.test.tsx` |
+| ストアと router を使うページ | `src/pages/UserEdit.test.tsx`、`src/pages/SS.test.tsx` |
+| ストアと router を自分で組む | `src/components/layout/Header.test.tsx` |
+| `__mocks__` の書き方 | `src/redux/slices/__mocks__/userSlice.ts`、`src/components/ui/__mocks__/select.tsx` |
+| テストの道具 | `test/test-utils/setup.tsx`、`test/test-utils/setupWithStore.tsx` |
+
+### 使っている道具
+
+| 道具 | 役割 |
+|---|---|
+| Jest | テストの実行（`describe`、`it`、`expect`、`jest.fn`、`jest.mock`） |
+| ts-jest | TypeScript のまま Jest を動かす |
+| jsdom | 擬似ブラウザ |
+| React Testing Library | 描画と、要素の検索（`screen`、`waitFor`） |
+| user-event | 人の操作の再現（`user.click`） |
+
+### 既存のテストを読むとき
+
+1. 先頭の `jest.mock` を見る → 何が偽物か分かる。
+2. 描画している関数を見る → 対象に必要なストアや URL が分かる。
+3. `it` を 1 つずつ「準備 → 操作 → 確認」で読む。
