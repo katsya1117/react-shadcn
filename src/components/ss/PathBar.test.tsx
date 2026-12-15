@@ -47,18 +47,15 @@ describe("PathBar", () => {
     renderPathBar({ relativePath: "a\\b" });
     const wrapper = screen.getByTitle(`${DISPLAY_PATH_ROOT}a\\b`);
     expect(wrapper).toBeInTheDocument();
-    // 先頭セグメントと末尾セグメントが表示される
-    expect(wrapper.textContent).toContain("a");
-    expect(wrapper.textContent).toContain("b");
+    // 分けて表示しても、画面の文字はフルパスと同じ（\ が重ならない）
+    expect(wrapper.textContent).toBe(`${DISPLAY_PATH_ROOT}a\\b`);
   });
 
   it("[PB-02] 階層が 3 つ以上のときは、中間も表示する。マウスを置くと、フルパスを表示する", () => {
     renderPathBar({ relativePath: "a\\b\\c" });
     const wrapper = screen.getByTitle(`${DISPLAY_PATH_ROOT}a\\b\\c`);
     expect(wrapper).toBeInTheDocument();
-    // 中間 "\b" と末尾 "\c"
-    expect(wrapper.textContent).toContain("b");
-    expect(wrapper.textContent).toContain("c");
+    expect(wrapper.textContent).toBe(`${DISPLAY_PATH_ROOT}a\\b\\c`);
   });
 
   it("[PB-03] 戻れない・進めないときは、戻る・進むのボタンを無効にする", () => {

@@ -104,7 +104,7 @@ export const PathBar = ({
   const pathSegments = relativePath.split("\\").filter(Boolean);
   const hasSplitPath = pathSegments.length > 1;
   const rootPathDisplay = hasSplitPath
-    ? `${DISPLAY_PATH_ROOT}\\${pathSegments[0]}`
+    ? `${DISPLAY_PATH_ROOT}${pathSegments[0]}`
     : displayPath;
   const middlePathDisplay =
     pathSegments.length > 2 ? `\\${pathSegments.slice(1, -1).join("\\")}` : "";
