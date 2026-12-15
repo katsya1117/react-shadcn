@@ -20,12 +20,6 @@ jest.mock("../ui/button", () => ({
   ),
 }));
 
-jest.mock("framer-motion", () => ({
-  motion: {
-    div: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  },
-}));
-
 // lucide-react は moduleNameMapper の共有モックを使う（MoreHorizontal → testid "more-horizontal"）
 
 const createWrapper = (path: string, preloadedState?: object) => {

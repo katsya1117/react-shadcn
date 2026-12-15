@@ -117,9 +117,9 @@ Component-level `__mocks__/` directories sit alongside the real components for J
 
 ## Key Patterns
 
-- **Forms**: React Hook Form + zod for validation
+- **Forms**: zod でスキーマ検証（`safeParse` を直接呼ぶ。`userEditSchema.ts`）。`react-hook-form` は shadcn の `ui/form.tsx` だけが使う（`useForm` + `zodResolver` は未使用）
 - **Notifications**: Sonner `toast` (imported from `@/components/ui/sonner`)
 - **Icons**: Lucide React
 - **Autocomplete**: `AutoCompleteMulti` / `AutoCompleteSingle` wrapping React Select
 - **File explorer**: Box UI Elements (`box-ui-elements`, excluded from Vite optimization)
-- **Animations**: Framer Motion
+- **Animations**: `tw-animate-css`（CSS。JS のアニメーションライブラリは使わない）
