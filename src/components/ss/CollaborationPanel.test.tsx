@@ -61,7 +61,7 @@ describe("CollaborationPanel", () => {
     expect(screen.getByText("My Folder")).toBeInTheDocument();
   });
 
-  it("isListLoading=true のときスケルトンを表示し行は出さない", () => {
+  it("[CL-05] 取得中は、スケルトンを表示し、行と空メッセージは出さない", () => {
     renderPanel({ isListLoading: true });
     expect(
       screen.queryByText("コラボレーターは設定されていません"),
@@ -69,14 +69,14 @@ describe("CollaborationPanel", () => {
     expect(screen.queryByText("User One")).not.toBeInTheDocument();
   });
 
-  it("collaborators が空のとき空メッセージを表示する", () => {
+  it("[CL-07] 一覧が 0 件のとき、「コラボレーターは設定されていません」を表示する", () => {
     renderPanel({ collaborators: [] });
     expect(
       screen.getByText("コラボレーターは設定されていません"),
     ).toBeInTheDocument();
   });
 
-  it("hasListError=true のとき、空メッセージではなく取得失敗を表示する", () => {
+  it("[CL-06] 取得に失敗して一覧が無いとき、空メッセージではなく、取得失敗を表示する", () => {
     renderPanel({ collaborators: [], hasListError: true });
     expect(
       screen.queryByText("コラボレーターは設定されていません"),

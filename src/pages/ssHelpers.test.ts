@@ -159,7 +159,7 @@ describe("toCollaborationListItem", () => {
     ...overrides,
   });
 
-  test("direct collaboration（同フォルダ）: isInherited=false, canRemove=true", () => {
+  test("[CL-12] 現在のフォルダに直接設定された行は、「継承」ではなく、編集・削除できる", () => {
     const item = makeItem();
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.isInherited).toBe(false);
@@ -167,7 +167,7 @@ describe("toCollaborationListItem", () => {
     expect(result.sourcePath).toBeUndefined();
   });
 
-  test("inherited collaboration（別フォルダ）: isInherited=true, sourcePath が付く", () => {
+  test("[CL-13] 別のフォルダに設定された行は、「継承」で、継承元のパスが付く", () => {
     const item = makeItem({ item: { id: "f0", type: "folder" } });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.isInherited).toBe(true);
@@ -175,38 +175,38 @@ describe("toCollaborationListItem", () => {
     expect(result.sourcePath).toBe("\\share\\");
   });
 
-  test("accessible_by.type が group のとき collaborator.type は 'department'", () => {
+  test("[CL-11] 相手がグループのとき、部署（department）として扱う", () => {
     const item = makeItem({ accessible_by: { id: "g1", type: "group", name: "Team A" } });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.collaborator.type).toBe("department");
   });
 
-  test("accessible_by.type が user のとき collaborator.type は 'user'", () => {
+  test("[CL-11] 相手がユーザーのとき、個人（user）として扱う", () => {
     const item = makeItem();
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.collaborator.type).toBe("user");
   });
 
-  test("can_view_path=false のとき canEdit=false → canRemove=false", () => {
+  test("[CL-14] can_view_path が false の行は、編集も削除もできない", () => {
     const item = makeItem({ can_view_path: false });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.collaborator.canEdit).toBe(false);
     expect(result.canRemove).toBe(false);
   });
 
-  test("canViewPath（キャメルケース）も can_view_path の代替として機能する", () => {
+  test("[CL-14] canViewPath の表記でも、同じように判定する", () => {
     const item = makeItem({ canViewPath: false });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.collaborator.canEdit).toBe(false);
   });
 
-  test("accessible_by が undefined のとき name は '名称未設定'", () => {
+  test("[CL-10] 相手の名前が無い行は、「名称未設定」と表示する", () => {
     const item = makeItem({ accessible_by: undefined });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.collaborator.name).toBe("名称未設定");
   });
 
-  test("item が undefined のとき currentFolderId を sourceFolderId に使う（direct 扱い）", () => {
+  test("[CL-12] 設定元の情報が無い行は、現在のフォルダに直接設定されたものとして扱う", () => {
     const item = makeItem({ item: undefined });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
     expect(result.isInherited).toBe(false);
