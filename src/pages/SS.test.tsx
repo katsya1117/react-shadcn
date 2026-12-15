@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import React from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 
 // 非同期テストの読み方は test/README.md「7. 非同期テスト」を参照。
@@ -15,7 +15,7 @@ jest.mock("@/components/ui/sonner");
 jest.mock("@/components/common/LoadingOverlay");
 jest.mock("@/redux/slices/userSlice");
 
-// 管理者の確認（useAreaAdminGate）は、既定で "allowed" にする。確認そのものの検証は、下の「SS: 管理者のゲート」と
+// 管理者の確認（useAreaAdminGate）は、既定で "allowed" にする。確認そのものの検証は、下の「画面に入る（入口の判定）」と
 // src/hooks/useAreaAdminGate.test.tsx で行う。
 jest.mock("@/hooks/useAreaAdminGate", () => ({
   useAreaAdminGate: jest.fn(() => "allowed"),
@@ -49,13 +49,24 @@ jest.mock("@/components/ss/CollaborationPanel", () => ({
     onSelectedCollaboratorChange,
     collaborators,
     folderName,
+    isListLoading,
+    hasListError,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }: any) => (
-    <div data-testid="collaboration-panel">
+    <div
+      data-testid="collaboration-panel"
+      data-list-loading={String(isListLoading)}
+      data-list-error={String(hasListError)}
+    >
       <span data-testid="folder-name">{folderName}</span>
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       {collaborators?.map((c: any, i: number) => (
-        <span key={i} data-testid="collaborator">
+        <span
+          key={i}
+          data-testid="collaborator"
+          data-can-edit={String(c.collaborator.canEdit)}
+          data-can-remove={String(c.canRemove)}
+        >
           {c.collaborator.name}
           {c.isInherited ? "(inherited)" : ""}
           {c.sourcePath ? `[${c.sourcePath}]` : ""}
@@ -114,7 +125,7 @@ import {
   ExplorerRestoreSkeleton,
   CollaborationPanelSkeleton,
 } from "./SS";
-import { ssSliceReducer } from "@/redux/slices/ssSlice";
+import { ssActions, ssSliceReducer } from "@/redux/slices/ssSlice";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { BoxApi } from "@/api";
@@ -188,28 +199,19 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-// ===== Skeleton コンポーネント =====
 
-describe("Skeleton コンポーネント", () => {
-  it("PathBarSkeleton はクラッシュなくレンダリングされる", () => {
-    const { container } = setup(<PathBarSkeleton />);
-    expect(container.firstChild).toBeTruthy();
+// ===== 2.3 アクセス制御・7.1 初期化 =====
+
+describe("画面に入る（入口の判定）", () => {
+  const mockGate = (status: "checking" | "allowed" | "denied") =>
+    (useAreaAdminGate as any).mockReturnValue(status);
+
+  afterEach(() => {
+    mockGate("allowed");
   });
 
-  it("ExplorerRestoreSkeleton はクラッシュなくレンダリングされる", () => {
-    const { container } = setup(<ExplorerRestoreSkeleton />);
-    expect(container.firstChild).toBeTruthy();
-  });
 
-  it("CollaborationPanelSkeleton はクラッシュなくレンダリングされる", () => {
-    const { container } = setup(<CollaborationPanelSkeleton />);
-    expect(container.firstChild).toBeTruthy();
-  });
-});
 
-// ===== SS コンポーネント =====
-
-describe("SS", () => {
   it("許可されていない folderId は ShareArea へリダイレクトする", () => {
     (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
     setup(
@@ -223,22 +225,18 @@ describe("SS", () => {
     expect(screen.getByText("ShareArea")).toBeInTheDocument();
   });
 
-  it("有効な rootFolderId で SSContent をレンダリングする", async () => {
+  it("無効な folderId のとき、Navigate で ShareArea の URL に切り替える", () => {
+    (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
+    makeStore();
+    // Navigate mock が mockLocation を ShareArea に更新する
+    expect((globalThis as any).mockLocation.pathname).toContain("ShareArea");
+  });
+
+  it("有効な領域のフォルダ ID なら、コラボレーションパネルを表示する", async () => {
     makeStore();
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
-  });
-});
-
-// ===== SS: 管理者のゲート =====
-
-describe("SS: 管理者のゲート", () => {
-  const mockGate = (status: "checking" | "allowed" | "denied") =>
-    (useAreaAdminGate as any).mockReturnValue(status);
-
-  afterEach(() => {
-    mockGate("allowed");
   });
 
   it("確認中は、SSContent を作らない（BoxManager・コラボレーションパネルも出ない）", () => {
@@ -270,17 +268,6 @@ describe("SS: 管理者のゲート", () => {
     expect(ss.currentCenter).toBeUndefined();
     expect(ss.currentFolder).toBeUndefined();
     expect(ss.folderHistory).toEqual([]);
-  });
-});
-
-// ===== SS: 領域（currentCenter）の保存 =====
-
-describe("SS: 領域（currentCenter）の保存", () => {
-  const mockGate = (status: "checking" | "allowed" | "denied") =>
-    (useAreaAdminGate as any).mockReturnValue(status);
-
-  afterEach(() => {
-    mockGate("allowed");
   });
 
   it("[H-04] 管理者と確認できたら、領域のルートフォルダ ID・名前・ラベルを保存して、SSContent を描画する", async () => {
@@ -333,69 +320,25 @@ describe("SS: 領域（currentCenter）の保存", () => {
   });
 });
 
-// ===== SSContent =====
+// ===== 7.2 復元 =====
 
-describe("SSContent", () => {
-  it("accessToken がないとき 'Box に接続中...' を表示する", async () => {
-    makeStore();
-    await waitFor(() => {
-      expect(screen.getByText("Box に接続中...")).toBeInTheDocument();
-    });
-  });
-
-  it("localStorage に box_dev_token があれば Box SDK の show に渡される", async () => {
-    const mockShow = jest.fn();
-    (window as any).Box = {
-      ContentExplorer: class {
-        show = mockShow;
-        addListener = jest.fn();
-        removeAllListeners = jest.fn();
-      },
-    };
-    localStorage.setItem("box_dev_token", "local-token");
-
-    makeStore(undefined, { isLogin: true });
-
-    await waitFor(() => {
-      expect(mockShow).toHaveBeenCalledWith(
-        VALID_ROOT_FOLDER_ID,
-        "local-token",
-        expect.any(Object),
-      );
-    });
-
-    localStorage.removeItem("box_dev_token");
-    delete (window as any).Box;
-  });
-
-  it("accessToken がある場合は box-container div を表示する", async () => {
-    makeStore(undefined, {
-      isLogin: true,
-      box: {
-        boxAccountId: "acc1",
-        token: { accessToken: "test-token" } as any,
-        tokenDt: Date.now(),
-      },
-    });
-    await waitFor(() => {
-      expect(document.querySelector(".box-container")).toBeInTheDocument();
-    });
-  });
-
-  it("isRestoring=true のとき PathBar の代わりに PathBarSkeleton を表示する", async () => {
+describe("復元（前回の場所から再開）", () => {
+  it("復元中は、パスバーとコラボレーションパネルを出さない（スケルトンにする）", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({ isRestoring: true }),
     );
     makeStore();
+    // 画面（SSContent）が作られてから確かめる。作られる前は、何も出ていないので、「出ない」の確認が、そもそも成り立たない
     await waitFor(() => {
-      expect(screen.queryByTestId("path-bar")).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId("collaboration-panel"),
-      ).not.toBeInTheDocument();
+      expect(useFolderNavigation).toHaveBeenCalled();
     });
+    expect(screen.queryByTestId("path-bar")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("collaboration-panel")).not.toBeInTheDocument();
+    // 代わりに、スケルトンが出ている
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });
 
-  it("isRestoring=false のとき PathBar と CollaborationPanel を表示する", async () => {
+  it("復元が終わったら、パスバーとコラボレーションパネルを表示する", async () => {
     makeStore();
     await waitFor(() => {
       expect(screen.getByTestId("path-bar")).toBeInTheDocument();
@@ -403,434 +346,7 @@ describe("SSContent", () => {
     });
   });
 
-  it("currentFolder.id が '0' のとき folder-name は '対象フォルダ'（空 name）を表示する", async () => {
-    (useFolderNavigation as any).mockReturnValue(
-      makeBoxExplorerMock({
-        currentFolder: {
-          id: "0",
-          name: "",
-          pathCollection: { entries: [] },
-        },
-      }),
-    );
-    makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("folder-name").textContent).toBe("対象フォルダ");
-    });
-  });
-
-  it("pathCollection にエントリがあるとき buildPath が正しく動作する", async () => {
-    (useFolderNavigation as any).mockReturnValue(
-      makeBoxExplorerMock({
-        currentFolder: {
-          id: "child-folder",
-          name: "child",
-          pathCollection: {
-            entries: [
-              { id: "0", name: "root" },
-              { id: VALID_ROOT_FOLDER_ID, name: "qms" },
-            ],
-          },
-        },
-      }),
-    );
-    makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("folder-name").textContent).toBe("child");
-    });
-  });
-});
-
-// ===== toCollaborationListItem のブランチカバレッジ =====
-
-describe("toCollaborationListItem", () => {
-  it("直接コラボ（item.id === currentFolderId）は isInherited=false", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c1",
-            accessible_by: { id: "u1", name: "DirectUser", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).not.toContain("inherited");
-    });
-  });
-
-  it("継承コラボ（item.id !== currentFolderId）は isInherited=true で表示される", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c2",
-            accessible_by: { id: "g1", name: "InheritedGroup", type: "group" as const },
-            role: "editor" as const,
-            item: { id: "parent-folder", type: "folder" as const, name: "parent" },
-            can_view_path: false,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).toContain("inherited");
-    });
-  });
-
-  it("item.item が undefined のとき sourceFolderId = currentFolderId (直接コラボ)", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c3",
-            accessible_by: { id: "u2", name: "NoItemUser", type: "user" as const },
-            role: "viewer" as const,
-            can_view_path: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).not.toContain("inherited");
-    });
-  });
-
-  it("canViewPath（キャメルケース）フォールバックが使われる", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c4",
-            accessible_by: { id: "u3", name: "CamelUser", type: "user" as const },
-            role: "viewer" as const,
-            canViewPath: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("collaborator")).toBeInTheDocument();
-    });
-  });
-
-  it("can_view_path も canViewPath もない場合はデフォルト true（canEdit=true）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c5",
-            accessible_by: { id: "u4", name: "DefaultUser", type: "user" as const },
-            role: "viewer" as const,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("collaborator")).toBeInTheDocument();
-    });
-  });
-
-  it("buildSourcePathByFolderId: pathCollection エントリからソースパスを組み立てる", async () => {
-    (useFolderNavigation as any).mockReturnValue(
-      makeBoxExplorerMock({
-        currentFolder: {
-          id: VALID_ROOT_FOLDER_ID,
-          name: "qms",
-          pathCollection: {
-            entries: [
-              { id: "0", name: "All Files" },
-              { id: "parent-id", name: "parent" },
-            ],
-          },
-        },
-      }),
-    );
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c-inherited",
-            accessible_by: { id: "u1", name: "InheritedUser", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: "parent-id", type: "folder" as const, name: "parent" },
-            can_view_path: true,
-          } as any,
-        ],
-      });
-
-    const { user } = makeStore();
-    await waitFor(() => {
-      const spans = screen.queryAllByTestId("collaborator");
-      expect(spans.some((s) => s.textContent?.includes("inherited"))).toBe(true);
-    });
-  });
-});
-
-// ===== ハンドラ関数 =====
-
-describe("SSContent ハンドラ", () => {
-  it("handleCopyPath 成功: clipboard に書き込んで toast.success を呼ぶ", async () => {
-    const writeSpy = jest
-      .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue(undefined);
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("copy-path"));
-
-    await waitFor(() => {
-      expect(writeSpy).toHaveBeenCalled();
-      expect(toast.success).toHaveBeenCalledWith("パスをコピーしました");
-    });
-  });
-
-  it("handleCopyPath 失敗: clipboard が例外を投げたとき toast.error を呼ぶ", async () => {
-    jest
-      .spyOn(navigator.clipboard, "writeText")
-      .mockRejectedValue(new Error("clipboard error"));
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("copy-path"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("コピーに失敗しました");
-    });
-  });
-
-  it("handleOpenBox: app.box.com/folder URL で window.open を呼ぶ", async () => {
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-box"));
-
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining("app.box.com/folder"),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  });
-
-  it("handleOpenExplorer: isexplorer: URI で window.open を呼ぶ", async () => {
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-explorer"));
-
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining("isexplorer:"),
-      "_blank",
-    );
-  });
-
-  it("handleAddCollaborator: selectedCollaborator が null のとき何もしない", async () => {
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("add-collaborator"));
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it("handleAddCollaborator: 重複コラボレーターで toast.error を出す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c-exist",
-            accessible_by: { id: "new-user", name: "New User", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true,
-          } as any,
-        ],
-      });
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "同じコラボレーターは既に設定されています",
-      );
-    });
-  });
-
-  it("handleAddCollaborator: 成功で toast.success を出す", async () => {
-    // ① 準備: 追加 API（createCollaborations）を成功する Promise に偽装。
-    //    （一覧取得の getFolderCollaborations は beforeEach で既に空配列成功にしてある）
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-
-    const { user } = makeStore();
-    // 初期描画（一覧取得 Promise の解決）を待ってからパネルを操作する
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    // ② 操作: コラボレータを選択 → 追加ボタン（スタブ PathBar/Panel のボタン）
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    // ③ 待つ: 追加 API 成功 → 一覧再取得 → toast.success が出るまで
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(
-        expect.stringContaining("追加しました"),
-      );
-    });
-  });
-
-  it("handleAddCollaborator: 失敗で rejectWithValue 文字列を toast.error に渡す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockRejectedValue(new Error("create fail"));
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    // parseApiError(non-Axios error) returns fallback string
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining("予期せぬエラーが発生しました。"),
-      );
-    });
-  });
-
-  it("handleRemoveCollaborator: 成功で toast.success を出す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "deleteCollaborations")
-      .mockResolvedValue({ data: true });
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("remove-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(
-        expect.stringContaining("削除しました"),
-      );
-    });
-  });
-
-  it("handleRemoveCollaborator: 失敗で toast.error を出す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "deleteCollaborations")
-      .mockRejectedValue(new Error("delete fail"));
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("remove-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "コラボレーターの削除に失敗しました: 予期せぬエラーが発生しました。",
-      );
-    });
-  });
-
-  it("handleUpdateCollaboratorRole: 成功で toast.success を出す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "updateCollaboration")
-      .mockResolvedValue({ data: {} as any });
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("update-role"));
-
-    await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith(
-        expect.stringContaining("ロールを更新しました"),
-      );
-    });
-  });
-
-  it("handleUpdateCollaboratorRole: 失敗で rejectWithValue 文字列を toast.error に渡す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "updateCollaboration")
-      .mockRejectedValue(new Error("update fail"));
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("update-role"));
-
-    // parseApiError(non-Axios error) returns fallback string
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining("予期せぬエラーが発生しました。"),
-      );
-    });
-  });
-
-  it("getFolderCollaborations 失敗で toast.error を出す", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockRejectedValue(new Error("fetch fail"));
-
-    const { user } = makeStore();
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "コラボレーター一覧の取得に失敗しました",
-      );
-    });
-  });
-});
-
-// ===== 追加ブランチカバレッジテスト =====
-
-describe("追加ブランチカバレッジ", () => {
-  it("SS: 無効な folderId で Navigate を返す（line 600）", () => {
-    (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
-    makeStore();
-    // Navigate mock が mockLocation を ShareArea に更新する
-    expect((globalThis as any).mockLocation.pathname).toContain("ShareArea");
-  });
-
-  it("initialHistory: history[0] !== rootFolderId のとき並べ替える（line 218）", async () => {
+  it("保存された履歴の先頭が、領域のルートでないとき、画面を表示する", async () => {
     makeStore({
       currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
       folderHistory: ["other-folder", VALID_ROOT_FOLDER_ID],
@@ -838,9 +354,14 @@ describe("追加ブランチカバレッジ", () => {
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
+    // 領域のルートを先頭に並べ替え、ほかの履歴は、そのあとに残す
+    const calls = (useFolderNavigation as any).mock.calls as Array<[{ savedHistory: string[] }]>;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(([arg]) => arg.savedHistory[0] === VALID_ROOT_FOLDER_ID)).toBe(true);
+    expect(calls.at(-1)![0].savedHistory).toEqual([VALID_ROOT_FOLDER_ID, "other-folder"]);
   });
 
-  it("initialHistory: 空 history のとき rootFolderId を先頭に追加（line 218）", async () => {
+  it("保存された履歴が空のとき、画面を表示する", async () => {
     makeStore({
       currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
       folderHistory: [],
@@ -848,94 +369,13 @@ describe("追加ブランチカバレッジ", () => {
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
+    // 履歴が空なら、領域のルートだけを入れる
+    const calls = (useFolderNavigation as any).mock.calls as Array<[{ savedHistory: string[] }]>;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.at(-1)![0].savedHistory).toEqual([VALID_ROOT_FOLDER_ID]);
   });
 
-  it("handleOpenExplorer: pathCollection に entries がある場合（line 382-383）", async () => {
-    (useFolderNavigation as any).mockReturnValue(
-      makeBoxExplorerMock({
-        currentFolder: {
-          id: VALID_ROOT_FOLDER_ID,
-          name: "qms",
-          pathCollection: {
-            entries: [
-              { id: "0", name: "All Files" }, // filtered out
-              { id: "parent-id", name: "parent" }, // included
-            ],
-          },
-        },
-      }),
-    );
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-explorer"));
-
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining("parent"),
-      "_blank",
-    );
-  });
-
-  it("handleAddCollaborator: グループ選択のとき collaboratorType='department'（line 407）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-
-    // groups に "new-user" を追加 → department 判定
-    const { user } = makeStore(
-      undefined,
-      undefined,
-      { groups: [{ value: "new-user", label: "New User Group" }] },
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByText("select-collaborator")); // value="new-user"
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      // createCollaborations が department type で呼ばれることを確認
-      expect(toast.success).toHaveBeenCalledWith(
-        expect.stringContaining("追加しました"),
-      );
-    });
-  });
-
-  it("sort: canEdit が混在する collaborators を正しくソートする（line 332）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c-noedit",
-            accessible_by: { id: "u1", name: "NoEditUser", type: "group" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: false, // canEdit=false
-          } as any,
-          {
-            id: "c-edit",
-            accessible_by: { id: "u2", name: "EditUser", type: "user" as const },
-            role: "editor" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true, // canEdit=true
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collabs = screen.queryAllByTestId("collaborator");
-      expect(collabs).toHaveLength(2);
-      // EditUser (canEdit=true) が先
-      expect(collabs[0].textContent).toContain("EditUser");
-    });
-  });
-
-  it("restoreTargetId: rememberedCurrentFolder.id が rootFolderId と異なる場合に設定される（line 225-226）", async () => {
+  it("前回のフォルダが領域のルートと違うとき、そのフォルダを復元先にする", async () => {
     const savedFolder = {
       id: "child-saved",
       name: "saved-child",
@@ -972,8 +412,49 @@ describe("追加ブランチカバレッジ", () => {
     expect(calls.every(([arg]) => arg.initialFolder.id === VALID_ROOT_FOLDER_ID)).toBe(true);
     expect(calls.every(([arg]) => !arg.savedHistory.includes("other-child"))).toBe(true);
   });
+});
 
-  it("buildPath: pathCollection が undefined のとき entries フォールバック [] を使う（line 64）", async () => {
+// ===== 7.3 フォルダの移動 =====
+
+describe("フォルダの移動と、右カラムのフォルダ名", () => {
+  it("現在フォルダの ID が '0'（名前が空）のとき、右カラムのフォルダ名は「対象フォルダ」と表示する", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: {
+          id: "0",
+          name: "",
+          pathCollection: { entries: [] },
+        },
+      }),
+    );
+    makeStore();
+    await waitFor(() => {
+      expect(screen.getByTestId("folder-name").textContent).toBe("対象フォルダ");
+    });
+  });
+
+  it("パスの経路情報があるとき、右カラムに現在フォルダの名前を表示する", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: {
+          id: "child-folder",
+          name: "child",
+          pathCollection: {
+            entries: [
+              { id: "0", name: "root" },
+              { id: VALID_ROOT_FOLDER_ID, name: "qms" },
+            ],
+          },
+        },
+      }),
+    );
+    makeStore();
+    await waitFor(() => {
+      expect(screen.getByTestId("folder-name").textContent).toBe("child");
+    });
+  });
+
+  it("パスの経路情報が無いときも、右カラムに現在フォルダの名前を表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
         currentFolder: {
@@ -988,8 +469,156 @@ describe("追加ブランチカバレッジ", () => {
       expect(screen.getByTestId("folder-name").textContent).toBe("child");
     });
   });
+});
 
-  it("accessible_by.name が undefined のとき '名称未設定' を使う（line 119）", async () => {
+// ===== 7.4 コラボレーター一覧（表示） =====
+
+describe("コラボレーター一覧の表示", () => {
+  it("[CL-12] 現在のフォルダに直接設定された行は、「継承」と表示しない", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c1",
+            accessible_by: { id: "u1", name: "DirectUser", type: "user" as const },
+            role: "viewer" as const,
+            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+            can_view_path: true,
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      const collab = screen.getByTestId("collaborator");
+      expect(collab.textContent).toContain("DirectUser");
+      expect(collab.textContent).not.toContain("inherited");
+    });
+  });
+
+  it("[CL-12] 別のフォルダに設定された行は、「継承」と表示する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c2",
+            accessible_by: { id: "g1", name: "InheritedGroup", type: "group" as const },
+            role: "editor" as const,
+            item: { id: "parent-folder", type: "folder" as const, name: "parent" },
+            can_view_path: false,
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      const collab = screen.getByTestId("collaborator");
+      expect(collab.textContent).toContain("InheritedGroup");
+      expect(collab.textContent).toContain("(inherited)");
+      // can_view_path が false の行は、管理対象ではない（編集も削除もできない）
+      expect(collab).toHaveAttribute("data-can-edit", "false");
+      expect(collab).toHaveAttribute("data-can-remove", "false");
+    });
+  });
+
+  it("[CL-12] 設定元の情報が無い行は、「継承」と表示しない（直接設定として扱う）", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c3",
+            accessible_by: { id: "u2", name: "NoItemUser", type: "user" as const },
+            role: "viewer" as const,
+            can_view_path: true,
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      const collab = screen.getByTestId("collaborator");
+      expect(collab.textContent).toContain("NoItemUser");
+      expect(collab.textContent).not.toContain("inherited");
+    });
+  });
+
+  it("[CL-14] 経路の閲覧可否が canViewPath の表記でも、その値に従う（false なら、編集できない行として表示する）", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c4",
+            accessible_by: { id: "u3", name: "CamelUser", type: "user" as const },
+            role: "viewer" as const,
+            canViewPath: false, // 既定値（true）と区別するため、false にする
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      expect(screen.getByTestId("collaborator")).toHaveAttribute("data-can-edit", "false");
+    });
+  });
+
+  it("[CL-14] 経路の閲覧可否の情報が無い行は、編集できる行として表示する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c5",
+            accessible_by: { id: "u4", name: "DefaultUser", type: "user" as const },
+            role: "viewer" as const,
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      expect(screen.getByTestId("collaborator")).toHaveAttribute("data-can-edit", "true");
+    });
+  });
+
+  it("[CL-13] 継承元が現在フォルダの親にあたる行は、「継承」と、継承元のパスを表示する", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: {
+          id: VALID_ROOT_FOLDER_ID,
+          name: "qms",
+          pathCollection: {
+            entries: [
+              { id: "0", name: "All Files" },
+              { id: "parent-id", name: "parent" },
+            ],
+          },
+        },
+      }),
+    );
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c-inherited",
+            accessible_by: { id: "u1", name: "InheritedUser", type: "user" as const },
+            role: "viewer" as const,
+            item: { id: "parent-id", type: "folder" as const, name: "parent" },
+            can_view_path: true,
+          } as any,
+        ],
+      });
+
+    const { user } = makeStore();
+    await waitFor(() => {
+      const spans = screen.queryAllByTestId("collaborator");
+      expect(spans).toHaveLength(1);
+      expect(spans[0].textContent).toContain("(inherited)");
+      // 継承元のパスは、\share\ + 継承元までの経路（ルート「All Files」は含めない）
+      expect(spans[0].textContent).toContain("[\\share\\parent]");
+    });
+  });
+
+  it("[CL-10] 相手の名前が無い行は、「名称未設定」と表示する", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1010,7 +639,37 @@ describe("追加ブランチカバレッジ", () => {
     });
   });
 
-  it("sort: canEdit が等しく isInherited が異なる場合（line 334）", async () => {
+  it("[CL-15] 並び順: 編集可の行を、編集不可の行より先に並べる", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c-noedit",
+            accessible_by: { id: "u1", name: "NoEditUser", type: "group" as const },
+            role: "viewer" as const,
+            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+            can_view_path: false, // canEdit=false
+          } as any,
+          {
+            id: "c-edit",
+            accessible_by: { id: "u2", name: "EditUser", type: "user" as const },
+            role: "editor" as const,
+            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+            can_view_path: true, // canEdit=true
+          } as any,
+        ],
+      });
+    const { user } = makeStore();
+    await waitFor(() => {
+      const collabs = screen.queryAllByTestId("collaborator");
+      expect(collabs).toHaveLength(2);
+      // EditUser (canEdit=true) が先
+      expect(collabs[0].textContent).toContain("EditUser");
+    });
+  });
+
+  it("[CL-15] 並び順: 編集可かどうかが同じなら、直接設定の行を、継承の行より先に並べる", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1040,7 +699,7 @@ describe("追加ブランチカバレッジ", () => {
     });
   });
 
-  it("sort: canEdit と isInherited が等しく type が異なる（department < user）場合（line 335 -1 分岐）", async () => {
+  it("[CL-15] 並び順: それも同じなら、部署（department）の行を、個人（user）の行より先に並べる（取得した順が、個人、部署のとき）", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1070,7 +729,7 @@ describe("追加ブランチカバレッジ", () => {
     });
   });
 
-  it("sort: canEdit と isInherited が等しく a.type > b.type のとき 1 を返す（line 335 1 分岐）", async () => {
+  it("[CL-15] 並び順: それも同じなら、部署（department）の行を、個人（user）の行より先に並べる（取得した順が、部署、個人のとき）", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1099,154 +758,14 @@ describe("追加ブランチカバレッジ", () => {
       expect(collabs[0].textContent).toContain("DeptCollab");
     });
   });
-
-  it("handleOpenExplorer: userCd が undefined のとき boxDriveRoot の ?? '' フォールバックを使う（line 379）", async () => {
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-    // loginUserCd を undefined にして userCd ?? "" の右辺を実行させる
-    const { user } = makeStore(undefined, { loginUserCd: undefined as any });
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-explorer"));
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining("isexplorer:"),
-      "_blank",
-    );
-  });
-
-  it("handleOpenExplorer: userCd が空文字のとき boxDriveRoot が '...\\\\Box' になる（line 379）", async () => {
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-    // デフォルトの user 状態は loginUserCd="" なので userCd = ""
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-explorer"));
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining("isexplorer:"),
-      "_blank",
-    );
-  });
-
-  it("handleOpenExplorer: pathCollection が undefined のとき entrySegments = []（line 381）", async () => {
-    (useFolderNavigation as any).mockReturnValue(
-      makeBoxExplorerMock({
-        currentFolder: {
-          id: VALID_ROOT_FOLDER_ID,
-          name: "qms",
-          pathCollection: undefined as any,
-        },
-      }),
-    );
-    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
-    );
-    await user.click(screen.getByText("open-explorer"));
-    expect(openSpy).toHaveBeenCalledWith(expect.stringContaining("isexplorer:"), "_blank");
-  });
-
-  it("handleAddCollaborator: 非文字列エラーのとき '追加に失敗しました' を表示（line 447 false 分岐）", async () => {
-    const { user, dispatchSpy } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    // 重複チェックは、画面の一覧で行う（通信しない）ので、追加の dispatch（createCollaborations）を、
-    // 「文字列でないエラー」で失敗させる。
-    dispatchSpy.mockReturnValue(
-      dispatchUnwrapRejectsWith(new Error("non-string error")),
-    );
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("コラボレーターの追加に失敗しました");
-    });
-  });
-
-  it("handleUpdateCollaboratorRole: 非文字列エラーのとき 'ロール更新に失敗しました' を表示（line 512 false 分岐）", async () => {
-    const { user, dispatchSpy } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    dispatchSpy.mockReturnValue(
-      dispatchUnwrapRejectsWith(new Error("non-string role error")),
-    );
-
-    await user.click(screen.getByText("update-role"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("コラボレーターのロール更新に失敗しました");
-    });
-  });
-
-  it("handleAddCollaborator: collaborationsByFolderId にデータなし → 空配列フォールバック（line 418）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "createCollaborations")
-      .mockResolvedValue({ data: {} as any });
-    // getFolderCollaborations をハングさせてstore に rows を入れないようにする
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockReturnValue(new Promise(() => {}));
-
-    const { user } = makeStore();
-    // パネルが表示されるまで待つ（isRestoring=false になれば表示される）
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByText("select-collaborator"));
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      // rows がないので重複チェックでは何もヒットせず createCollaborations が呼ばれる
-      // ただし getFolderCollaborations がハングしているので success toast はでない
-      // ここでは toast.error が '追加に失敗しました' 系でないことを確認
-      expect(toast.error).not.toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
-    });
-  });
-
-  it("重複チェック: can_view_path も canViewPath もないとき canManage=true として扱う（line 420 true 分岐）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c-noflags",
-            accessible_by: { id: "new-user", name: "New User", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            // neither can_view_path nor canViewPath → canManage defaults to true
-          } as any,
-        ],
-      });
-
-    const { user } = makeStore();
-    await waitFor(() =>
-      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByText("select-collaborator")); // value="new-user"
-    await user.click(screen.getByText("add-collaborator"));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
-    });
-  });
 });
 
-// Box SDK の生成・show・hide・イベント購読・トークンの決定は、src/hooks/useBoxExplorer.test.tsx で検証している。
-
-// ===== コラボレーター一覧の取得 =====
+// ===== 7.4 コラボレーター一覧（取得） =====
 
 describe("コラボレーター一覧の取得タイミング", () => {
   const fetchSpy = () => BoxApi.prototype.getFolderCollaborations as unknown as jest.Mock;
 
-  it("表示したとき、現在のフォルダの一覧を取得する", async () => {
+  it("[CL-01] 表示したとき、現在のフォルダの一覧を取得する", async () => {
     makeStore();
 
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(1));
@@ -1286,7 +805,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(fetchSpy()).not.toHaveBeenCalled();
   });
 
-  it("追加すると、一覧は、表示時の 1 回だけ取得する（重複チェックでも、追加の後にも、取り直さない）", async () => {
+  it("[CL-04] 追加すると、一覧は、表示時の 1 回だけ取得する（重複チェックでも、追加の後にも、取り直さない）", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({
@@ -1312,7 +831,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     expect(screen.getByText("New User")).toBeInTheDocument();
   });
 
-  it("追加した行は、Box が古い一覧を返す取得（フォルダの再取得）の後も、表示に残る", async () => {
+  it("[CL-04] 追加した行は、Box が古い一覧を返す取得（フォルダの再取得）の後も、表示に残る", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({
@@ -1344,7 +863,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     await waitFor(() => expect(screen.getByText("New User")).toBeInTheDocument());
   });
 
-  it("画面の一覧に、すでにいる相手を追加しようとすると、重複を検出して止め、一覧を取り直す", async () => {
+  it("[CL-03] 画面の一覧に、すでにいる相手を追加しようとすると、重複を検出して止め、一覧を取り直す", async () => {
     const createSpy = jest.spyOn(BoxApi.prototype, "createCollaborations");
     jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({
       data: [
@@ -1372,7 +891,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
   });
 
-  it("追加が失敗したら、一覧を取り直す", async () => {
+  it("[CL-03] 追加が失敗したら、一覧を取り直す", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("conflict"));
@@ -1385,4 +904,651 @@ describe("コラボレーター一覧の取得タイミング", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     await waitFor(() => expect(fetchSpy()).toHaveBeenCalledTimes(2));
   });
+
+  it("[CL-06] 一覧の取得に失敗したら、エラーを通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockRejectedValue(new Error("fetch fail"));
+
+    const { user } = makeStore();
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "コラボレーター一覧の取得に失敗しました",
+      );
+    });
+  });
 });
+
+// ===== 7.4 コラボレーター一覧（取得中・失敗・0 件の判定） =====
+
+describe("コラボレーター一覧の状態の判定", () => {
+  const panel = () => screen.getByTestId("collaboration-panel");
+  const listState = () => ({
+    loading: panel().getAttribute("data-list-loading"),
+    error: panel().getAttribute("data-list-error"),
+  });
+
+  it("[CL-05] 取得が終わるまでは、取得中として渡し、空やエラーとは扱わない", async () => {
+    let resolve!: (v: { data: never[] }) => void;
+    jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }) as never,
+    );
+    makeStore();
+
+    expect(listState()).toEqual({ loading: "true", error: "false" });
+
+    resolve({ data: [] });
+    await waitFor(() => expect(listState().loading).toBe("false"));
+  });
+
+  it("[CL-06] 取得に失敗して一覧が無いときは、取得中でも空でもなく、エラーとして渡す", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockRejectedValue(new Error("fetch fail"));
+    makeStore();
+
+    await waitFor(() =>
+      expect(listState()).toEqual({ loading: "false", error: "true" }),
+    );
+  });
+
+  it("[CL-06] 取得に失敗しても、前に取得した一覧があれば、エラーにせず、その一覧を出す", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockRejectedValue(new Error("fetch fail"));
+    makeStore({
+      collaborationsByFolderId: {
+        [VALID_ROOT_FOLDER_ID]: {
+          items: [
+            {
+              id: "c1",
+              role: "viewer",
+              can_view_path: true,
+              accessible_by: { id: "u1", name: "Old User", type: "user" },
+              item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+            } as any,
+          ],
+          status: "succeeded",
+        },
+      } as any,
+    });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(listState()).toEqual({ loading: "false", error: "false" });
+    expect(screen.getByText("Old User")).toBeInTheDocument();
+  });
+
+  it("[CL-07] 取得できて 0 件のときは、取得中でもエラーでもなく、空として渡す", async () => {
+    makeStore();
+
+    await waitFor(() =>
+      expect(listState()).toEqual({ loading: "false", error: "false" }),
+    );
+    expect(screen.queryAllByTestId("collaborator")).toHaveLength(0);
+  });
+});
+
+// ===== 7.9 「ShareArea に戻る」 =====
+
+describe("「ShareArea に戻る」", () => {
+  it("[SB-01] 押すと、領域の現在フォルダと履歴を破棄し、ShareArea 画面へ移動する", async () => {
+    const { user, store } = makeStore();
+    // 画面に入ると、領域の切り替えで保存が空になるので、入った後に、保存された状態を作る
+    act(() => {
+      store.dispatch(
+        ssActions.setCurrentFolder({ id: "child", name: "child" } as FolderInfo),
+      );
+      store.dispatch(
+        ssActions.setFolderHistory({ history: [VALID_ROOT_FOLDER_ID, "child"], index: 1 }),
+      );
+    });
+    expect((store.getState() as any).ss.folderHistory).toHaveLength(2);
+
+    await user.click(screen.getByText("ShareArea に戻る"));
+
+    const ss = (store.getState() as any).ss;
+    expect(ss.currentFolder).toBeUndefined();
+    expect(ss.folderHistory).toEqual([]);
+    expect(ss.historyIndex).toBe(0);
+    expect((globalThis as any).mockNavigate).toHaveBeenCalledWith(UrlPath.ShareArea);
+  });
+
+  it("[SB-02] 押した後は、一覧があっても取得中として渡し、空やエラーを見せない", async () => {
+    const { user } = makeStore({
+      collaborationsByFolderId: {
+        [VALID_ROOT_FOLDER_ID]: {
+          items: [
+            {
+              id: "c1",
+              role: "viewer",
+              can_view_path: true,
+              accessible_by: { id: "u1", name: "User1", type: "user" },
+              item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+            } as any,
+          ],
+          status: "succeeded",
+        },
+      } as any,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
+        "data-list-loading",
+        "false",
+      ),
+    );
+
+    await user.click(screen.getByText("ShareArea に戻る"));
+
+    expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
+      "data-list-loading",
+      "true",
+    );
+    expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
+      "data-list-error",
+      "false",
+    );
+  });
+});
+
+// ===== 7.5 コラボレーターの追加 =====
+
+describe("コラボレーターの追加", () => {
+  it("追加する相手を選んでいないとき、追加ボタンを押しても何も起きない", async () => {
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("add-collaborator"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("すでにいる相手を追加しようとすると、重複としてエラーを通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c-exist",
+            accessible_by: { id: "new-user", name: "New User", type: "user" as const },
+            role: "viewer" as const,
+            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+            can_view_path: true,
+          } as any,
+        ],
+      });
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "同じコラボレーターは既に設定されています",
+      );
+    });
+  });
+
+  it("追加に成功したら、成功を通知する", async () => {
+    // ① 準備: 追加 API（createCollaborations）を成功する Promise に偽装。
+    //    （一覧取得の getFolderCollaborations は beforeEach で既に空配列成功にしてある）
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: {} as any });
+
+    const { user } = makeStore();
+    // 初期描画（一覧取得 Promise の解決）を待ってからパネルを操作する
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    // ② 操作: コラボレータを選択 → 追加ボタン（スタブ PathBar/Panel のボタン）
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    // ③ 待つ: 追加 API 成功 → 一覧再取得 → toast.success が出るまで
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("追加しました"),
+      );
+    });
+  });
+
+  it("追加に失敗したら、エラーの内容を通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockRejectedValue(new Error("create fail"));
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    // parseApiError(non-Axios error) returns fallback string
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("予期せぬエラーが発生しました。"),
+      );
+    });
+  });
+
+  it("グループ（部署）を選んで追加すると、成功を通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: {} as any });
+
+    // groups に "new-user" を追加 → department 判定
+    const { user } = makeStore(
+      undefined,
+      undefined,
+      { groups: [{ value: "new-user", label: "New User Group" }] },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByText("select-collaborator")); // value="new-user"
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      // createCollaborations が department type で呼ばれることを確認
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("追加しました"),
+      );
+    });
+  });
+
+  it("追加の失敗に、理由の文字列が無いとき、「コラボレーターの追加に失敗しました」を通知する", async () => {
+    const { user, dispatchSpy } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    // 重複チェックは、画面の一覧で行う（通信しない）ので、追加の dispatch（createCollaborations）を、
+    // 「文字列でないエラー」で失敗させる。
+    dispatchSpy.mockReturnValue(
+      dispatchUnwrapRejectsWith(new Error("non-string error")),
+    );
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("コラボレーターの追加に失敗しました");
+    });
+  });
+
+  it("一覧が未取得のとき、重複チェックを飛ばして、追加を実行する", async () => {
+    const createSpy = jest
+      .spyOn(BoxApi.prototype, "createCollaborations")
+      .mockResolvedValue({ data: {} as any });
+    // getFolderCollaborations をハングさせてstore に rows を入れないようにする
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockReturnValue(new Promise(() => {}));
+
+    const { user } = makeStore();
+    // パネルが表示されるまで待つ（isRestoring=false になれば表示される）
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByText("select-collaborator"));
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      // 一覧が無いので、重複チェックでは何も見つからず、追加の通信まで進む
+      expect(createSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(toast.error).not.toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
+  });
+
+  it("経路の閲覧可否の情報が無い行も、重複チェックの対象にする", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "getFolderCollaborations")
+      .mockResolvedValue({
+        data: [
+          {
+            id: "c-noflags",
+            accessible_by: { id: "new-user", name: "New User", type: "user" as const },
+            role: "viewer" as const,
+            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
+            // neither can_view_path nor canViewPath → canManage defaults to true
+          } as any,
+        ],
+      });
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByText("select-collaborator")); // value="new-user"
+    await user.click(screen.getByText("add-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
+    });
+  });
+});
+
+// ===== 7.6 ロール変更 =====
+
+describe("コラボレーターのロール変更", () => {
+  it("ロール変更に成功したら、成功を通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "updateCollaboration")
+      .mockResolvedValue({ data: {} as any });
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("update-role"));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("ロールを更新しました"),
+      );
+    });
+  });
+
+  it("ロール変更に失敗したら、エラーの内容を通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "updateCollaboration")
+      .mockRejectedValue(new Error("update fail"));
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("update-role"));
+
+    // parseApiError(non-Axios error) returns fallback string
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("予期せぬエラーが発生しました。"),
+      );
+    });
+  });
+
+  it("ロール変更の失敗に、理由の文字列が無いとき、「コラボレーターのロール更新に失敗しました」を通知する", async () => {
+    const { user, dispatchSpy } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+
+    dispatchSpy.mockReturnValue(
+      dispatchUnwrapRejectsWith(new Error("non-string role error")),
+    );
+
+    await user.click(screen.getByText("update-role"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("コラボレーターのロール更新に失敗しました");
+    });
+  });
+});
+
+// ===== 7.7 コラボレーターの削除 =====
+
+describe("コラボレーターの削除", () => {
+  it("削除に成功したら、成功を通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "deleteCollaborations")
+      .mockResolvedValue({ data: true });
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("remove-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining("削除しました"),
+      );
+    });
+  });
+
+  it("削除に失敗したら、エラーを通知する", async () => {
+    jest
+      .spyOn(BoxApi.prototype, "deleteCollaborations")
+      .mockRejectedValue(new Error("delete fail"));
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("remove-collaborator"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "コラボレーターの削除に失敗しました: 予期せぬエラーが発生しました。",
+      );
+    });
+  });
+});
+
+// ===== 7.8 パスバー =====
+
+describe("パスバー", () => {
+  it("[PB-04] コピーに成功したら、クリップボードに書き込み、成功を通知する", async () => {
+    const writeSpy = jest
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("copy-path"));
+
+    await waitFor(() => {
+      expect(writeSpy).toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledWith("パスをコピーしました");
+    });
+  });
+
+  it("[PB-04] コピーに失敗したら、エラーを通知する", async () => {
+    jest
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("clipboard error"));
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("copy-path"));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("コピーに失敗しました");
+    });
+  });
+
+  it("[PB-05] Web Box で開くと、app.box.com のフォルダの URL を、新しいタブで開く", async () => {
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-box"));
+
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining("app.box.com/folder"),
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
+  it("[PB-06] Box Drive で開くと、C:\\Users\\{ユーザーID}\\Box\\{フォルダ名} を isexplorer: の URI にして開く", async () => {
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+
+    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-explorer"));
+
+    expect(openSpy).toHaveBeenCalledWith(
+      "isexplorer:" + encodeURIComponent("C:\\Users\\u001\\Box\\qms"),
+      "_blank",
+    );
+  });
+
+  it("[PB-06] Box Drive のパスに、ルート（All Files）を除いた経路を含める", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: {
+          id: VALID_ROOT_FOLDER_ID,
+          name: "qms",
+          pathCollection: {
+            entries: [
+              { id: "0", name: "All Files" }, // filtered out
+              { id: "parent-id", name: "parent" }, // included
+            ],
+          },
+        },
+      }),
+    );
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+
+    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-explorer"));
+
+    expect(openSpy).toHaveBeenCalledWith(
+      "isexplorer:" + encodeURIComponent("C:\\Users\\u001\\Box\\parent\\qms"),
+      "_blank",
+    );
+  });
+
+  it("[PB-06] ユーザー ID が無い（undefined）とき、ユーザー名の部分を空にしたパスで開く（現状の動き）", async () => {
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+    // loginUserCd を undefined にして userCd ?? "" の右辺を実行させる
+    const { user } = makeStore(undefined, { loginUserCd: undefined as any });
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-explorer"));
+    expect(openSpy).toHaveBeenCalledWith(
+      "isexplorer:" + encodeURIComponent("C:\\Users\\\\Box\\qms"),
+      "_blank",
+    );
+  });
+
+  it("[PB-06] ユーザー ID が空文字のとき、ユーザー名の部分を空にしたパスで開く（現状の動き）", async () => {
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+    // デフォルトの user 状態は loginUserCd="" なので userCd = ""
+    const { user } = makeStore();
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-explorer"));
+    expect(openSpy).toHaveBeenCalledWith(
+      "isexplorer:" + encodeURIComponent("C:\\Users\\\\Box\\qms"),
+      "_blank",
+    );
+  });
+
+  it("[PB-06] 経路の情報が無いとき、Box Drive のパスは、ユーザーの Box 直下に現在のフォルダ名だけを付ける", async () => {
+    (useFolderNavigation as any).mockReturnValue(
+      makeBoxExplorerMock({
+        currentFolder: {
+          id: VALID_ROOT_FOLDER_ID,
+          name: "qms",
+          pathCollection: undefined as any,
+        },
+      }),
+    );
+    const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    await waitFor(() =>
+      expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByText("open-explorer"));
+    expect(openSpy).toHaveBeenCalledWith(
+      "isexplorer:" + encodeURIComponent("C:\\Users\\u001\\Box\\qms"),
+      "_blank",
+    );
+  });
+});
+
+// ===== 7.10 Box のアクセストークン・8 表示状態 =====
+
+describe("Box の表示とスケルトン", () => {
+  it("アクセストークンが無いとき、「Box に接続中...」を表示する", async () => {
+    makeStore();
+    await waitFor(() => {
+      expect(screen.getByText("Box に接続中...")).toBeInTheDocument();
+    });
+  });
+
+  it("開発用トークン（localStorage の box_dev_token）があれば、それを使って Box を表示する", async () => {
+    const mockShow = jest.fn();
+    (window as any).Box = {
+      ContentExplorer: class {
+        show = mockShow;
+        addListener = jest.fn();
+        removeAllListeners = jest.fn();
+      },
+    };
+    localStorage.setItem("box_dev_token", "local-token");
+
+    makeStore(undefined, { isLogin: true });
+
+    await waitFor(() => {
+      expect(mockShow).toHaveBeenCalledWith(
+        VALID_ROOT_FOLDER_ID,
+        "local-token",
+        expect.any(Object),
+      );
+    });
+
+    localStorage.removeItem("box_dev_token");
+    delete (window as any).Box;
+  });
+
+  it("アクセストークンがあるとき、Box の表示領域を出す", async () => {
+    makeStore(undefined, {
+      isLogin: true,
+      box: {
+        boxAccountId: "acc1",
+        token: { accessToken: "test-token" } as any,
+        tokenDt: Date.now(),
+      },
+    });
+    await waitFor(() => {
+      expect(document.querySelector(".box-container")).toBeInTheDocument();
+    });
+  });
+
+  it("パスバーのスケルトンを表示できる", () => {
+    const { container } = setup(<PathBarSkeleton />);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+  });
+
+  it("復元中のエクスプローラのスケルトンを表示できる", () => {
+    const { container } = setup(<ExplorerRestoreSkeleton />);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+  });
+
+  it("コラボレーションパネルのスケルトンを表示できる", () => {
+    const { container } = setup(<CollaborationPanelSkeleton />);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+  });
+});
+
+// Box SDK の生成・show・hide・イベント購読・トークンの決定は、src/hooks/useBoxExplorer.test.tsx で検証している。
