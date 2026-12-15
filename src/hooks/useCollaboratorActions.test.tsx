@@ -85,14 +85,14 @@ afterEach(() => {
 });
 
 describe("useCollaboratorActions: 追加", () => {
-  it("相手が未選択なら、何もしない", async () => {
+  it("[AD-01] 相手が未選択なら、何もしない", async () => {
     const { result } = setupHook();
     await act(() => result.current.add());
     expect(toast.error).not.toHaveBeenCalled();
     expect(BoxApi.prototype.getFolderCollaborations).not.toHaveBeenCalled();
   });
 
-  it("成功したら、通知し、フォームを初期値に戻す。変更の後に、一覧は取り直さない", async () => {
+  it("[AD-04] 成功したら、通知し、フォームを初期値に戻す。変更の後に、一覧は取り直さない", async () => {
     const create = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as never });
@@ -110,7 +110,7 @@ describe("useCollaboratorActions: 追加", () => {
     expect(result.current.selectedRole).toBe("viewer");
   });
 
-  it("グループから選んだ相手は、department として登録する", async () => {
+  it("[AD-04] グループから選んだ相手は、department として登録する", async () => {
     const create = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as never });
@@ -187,7 +187,7 @@ describe("useCollaboratorActions: 追加", () => {
     expect(BoxApi.prototype.getFolderCollaborations).toHaveBeenCalledTimes(1);
   });
 
-  it("サーバーが返したエラーの文（title 形式）は、理由として通知に添える", async () => {
+  it("[AD-05] サーバーが返したエラーの文（title 形式）は、理由として通知に添える", async () => {
     const serverError = new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
       status: 403,
       data: { title: "権限がありません", errors: [{ message: "このフォルダは変更できません" }] },
@@ -206,7 +206,7 @@ describe("useCollaboratorActions: 追加", () => {
 });
 
 describe("useCollaboratorActions: 削除", () => {
-  it("成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
+  it("[RM-03] 成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
     const del = jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockResolvedValue({ data: true });
@@ -236,7 +236,7 @@ describe("useCollaboratorActions: 削除", () => {
 });
 
 describe("useCollaboratorActions: ロール更新", () => {
-  it("成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
+  it("[RL-03] 成功したら、通知する。変更の後に、一覧は取り直さない", async () => {
     const update = jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockResolvedValue({ data: {} as never });
@@ -333,7 +333,7 @@ describe("useCollaboratorActions: フォーム", () => {
     expect(result.current.selectedRole).toBe("viewer");
   });
 
-  it("同じフォルダのまま再描画しても、入力は消えない", () => {
+  it("[AD-07] 同じフォルダのまま再描画しても、入力は消えない", () => {
     const { result, rerender } = setupHook();
     selectNewUser(result);
 

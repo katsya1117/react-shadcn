@@ -1056,7 +1056,7 @@ describe("「ShareArea に戻る」", () => {
 // ===== 7.5 コラボレーターの追加 =====
 
 describe("コラボレーターの追加", () => {
-  it("追加する相手を選んでいないとき、追加ボタンを押しても何も起きない", async () => {
+  it("[AD-01] 追加する相手を選んでいないとき、追加ボタンを押しても何も起きない", async () => {
     const { user } = makeStore();
     await waitFor(() =>
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
@@ -1065,7 +1065,7 @@ describe("コラボレーターの追加", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("すでにいる相手を追加しようとすると、重複としてエラーを通知する", async () => {
+  it("[AD-03] すでにいる相手を追加しようとすると、重複としてエラーを通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1095,7 +1095,7 @@ describe("コラボレーターの追加", () => {
     });
   });
 
-  it("追加に成功したら、成功を通知する", async () => {
+  it("[AD-04] 追加に成功したら、成功を通知する", async () => {
     // ① 準備: 追加 API（createCollaborations）を成功する Promise に偽装。
     //    （一覧取得の getFolderCollaborations は beforeEach で既に空配列成功にしてある）
     jest
@@ -1120,7 +1120,7 @@ describe("コラボレーターの追加", () => {
     });
   });
 
-  it("追加に失敗したら、エラーの内容を通知する", async () => {
+  it("[AD-05] 追加に失敗したら、エラーの内容を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockRejectedValue(new Error("create fail"));
@@ -1141,8 +1141,8 @@ describe("コラボレーターの追加", () => {
     });
   });
 
-  it("グループ（部署）を選んで追加すると、成功を通知する", async () => {
-    jest
+  it("[AD-04] グループ（部署）を選んで追加すると、部署（department）として登録し、成功を通知する", async () => {
+    const createSpy = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as any });
 
@@ -1160,14 +1160,20 @@ describe("コラボレーターの追加", () => {
     await user.click(screen.getByText("add-collaborator"));
 
     await waitFor(() => {
-      // createCollaborations が department type で呼ばれることを確認
       expect(toast.success).toHaveBeenCalledWith(
         expect.stringContaining("追加しました"),
       );
     });
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collaboratorId: "new-user",
+        collaboratorType: "department",
+      }),
+      expect.anything(),
+    );
   });
 
-  it("追加の失敗に、理由の文字列が無いとき、「コラボレーターの追加に失敗しました」を通知する", async () => {
+  it("[AD-05] 追加の失敗に、理由の文字列が無いとき、「コラボレーターの追加に失敗しました」を通知する", async () => {
     const { user, dispatchSpy } = makeStore();
     await waitFor(() =>
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
@@ -1187,7 +1193,7 @@ describe("コラボレーターの追加", () => {
     });
   });
 
-  it("一覧が未取得のとき、重複チェックを飛ばして、追加を実行する", async () => {
+  it("[AD-03] 一覧が未取得のとき、重複チェックを飛ばして、追加を実行する", async () => {
     const createSpy = jest
       .spyOn(BoxApi.prototype, "createCollaborations")
       .mockResolvedValue({ data: {} as any });
@@ -1212,7 +1218,7 @@ describe("コラボレーターの追加", () => {
     expect(toast.error).not.toHaveBeenCalledWith("同じコラボレーターは既に設定されています");
   });
 
-  it("経路の閲覧可否の情報が無い行も、重複チェックの対象にする", async () => {
+  it("[AD-03] 経路の閲覧可否の情報が無い行も、重複チェックの対象にする", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockResolvedValue({
@@ -1244,7 +1250,7 @@ describe("コラボレーターの追加", () => {
 // ===== 7.6 ロール変更 =====
 
 describe("コラボレーターのロール変更", () => {
-  it("ロール変更に成功したら、成功を通知する", async () => {
+  it("[RL-03] ロール変更に成功したら、成功を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockResolvedValue({ data: {} as any });
@@ -1262,7 +1268,7 @@ describe("コラボレーターのロール変更", () => {
     });
   });
 
-  it("ロール変更に失敗したら、エラーの内容を通知する", async () => {
+  it("[RL-04] ロール変更に失敗したら、エラーの内容を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
       .mockRejectedValue(new Error("update fail"));
@@ -1281,7 +1287,7 @@ describe("コラボレーターのロール変更", () => {
     });
   });
 
-  it("ロール変更の失敗に、理由の文字列が無いとき、「コラボレーターのロール更新に失敗しました」を通知する", async () => {
+  it("[RL-04] ロール変更の失敗に、理由の文字列が無いとき、「コラボレーターのロール更新に失敗しました」を通知する", async () => {
     const { user, dispatchSpy } = makeStore();
     await waitFor(() =>
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
@@ -1302,7 +1308,7 @@ describe("コラボレーターのロール変更", () => {
 // ===== 7.7 コラボレーターの削除 =====
 
 describe("コラボレーターの削除", () => {
-  it("削除に成功したら、成功を通知する", async () => {
+  it("[RM-03] 削除に成功したら、成功を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockResolvedValue({ data: true });
@@ -1320,7 +1326,7 @@ describe("コラボレーターの削除", () => {
     });
   });
 
-  it("削除に失敗したら、エラーを通知する", async () => {
+  it("[RM-04] 削除に失敗したら、エラーを通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
       .mockRejectedValue(new Error("delete fail"));

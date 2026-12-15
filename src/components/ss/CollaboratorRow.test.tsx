@@ -44,22 +44,22 @@ const renderRow = (item: CollaborationListItem, isBusy = false) => {
 // 表示
 // --------------------------------------------------------
 describe("CollaboratorRow 表示", () => {
-  test("コラボレーター名が表示される", () => {
+  test("[CL-10] コラボレーターの名前が表示される", () => {
     renderRow(makeItem());
     expect(screen.getByText("Alice")).toBeInTheDocument();
   });
 
-  test("canRemove=false のとき削除ボタンが表示されない", () => {
+  test("[RM-01] 管理対象外の行（canRemove=false）には、削除ボタンを出さない", () => {
     renderRow(makeItem({}, { canRemove: false, isInherited: false }));
     expect(screen.queryByLabelText("権限を削除")).not.toBeInTheDocument();
   });
 
-  test("canRemove=true のとき削除ボタンが表示される", () => {
+  test("[RM-01] 管理対象の行には、削除ボタンを出す", () => {
     renderRow(makeItem());
     expect(screen.getByLabelText("権限を削除")).toBeInTheDocument();
   });
 
-  test("isInherited=true かつ sourcePath がある場合、sourcePath が表示される", () => {
+  test("[CL-13] 継承の行には、継承元のパスを表示する", () => {
     const item = makeItem(
       { sourceFolderId: "f0" },
       { isInherited: true, sourcePath: "\\share\\qms" },
@@ -68,7 +68,7 @@ describe("CollaboratorRow 表示", () => {
     expect(screen.getAllByText("\\share\\qms").length).toBeGreaterThan(0);
   });
 
-  test("canRemove=false のときロールは Select ではなく Badge 表示", () => {
+  test("[RL-01] 管理対象外の行は、ロールを選択ではなく、名前の表示だけにする", () => {
     const item = makeItem({}, { canRemove: false });
     renderRow(item);
     // select モックがないので Badge の text で確認
@@ -80,7 +80,7 @@ describe("CollaboratorRow 表示", () => {
 // 削除操作
 // --------------------------------------------------------
 describe("CollaboratorRow 削除", () => {
-  test("削除ボタン → 確認ダイアログ OK で onRemove が呼ばれる", async () => {
+  test("[RM-02] 削除ボタンを押し、確認ダイアログで OK すると、削除を実行する", async () => {
     const { onRemove } = renderRow(makeItem());
     // ② 操作その1: 削除ボタンを押すとダイアログが open 状態になる
     fireEvent.click(screen.getByLabelText("権限を削除"));
@@ -94,7 +94,7 @@ describe("CollaboratorRow 削除", () => {
     );
   });
 
-  test("isBusy=true のとき削除ボタンが disabled", () => {
+  test("[RM-01] 操作の実行中は、削除ボタンを押せない", () => {
     renderRow(makeItem(), true);
     expect(screen.getByLabelText("権限を削除")).toBeDisabled();
   });
@@ -104,7 +104,7 @@ describe("CollaboratorRow 削除", () => {
 // ロール変更
 // --------------------------------------------------------
 describe("CollaboratorRow ロール変更", () => {
-  test("Select でロールを変更すると確認ダイアログが開く", async () => {
+  test("[RL-02] ロールを変更すると、確認ダイアログを開く", async () => {
     renderRow(makeItem({ role: "viewer" }));
     const select = screen.getByTestId("select") as HTMLSelectElement;
     // ② 操作: select の値を変更 → onValueChange で確認ダイアログが open になる
@@ -113,7 +113,7 @@ describe("CollaboratorRow ロール変更", () => {
     expect(await screen.findByText(/ロールを editor に変更/i)).toBeInTheDocument();
   });
 
-  test("既存ロールと同じ値を選んだ場合はダイアログが開かない", () => {
+  test("[RL-01] 今のロールと同じ値を選んでも、確認ダイアログは開かない", () => {
     renderRow(makeItem({ role: "viewer" }));
     const select = screen.getByTestId("select") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "viewer" } });
