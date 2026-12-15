@@ -1,8 +1,12 @@
 import { screen } from "@testing-library/react";
-import { setupWithStore } from "@test-utils";
+import { setupWithStore as baseSetupWithStore } from "@test-utils";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { uiSliceReducer, uiActions } from "@/redux/slices/uiSlice";
 import { Layout } from "./Layout";
+
+// このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は { initialEntries: ["/manage/User"] }）
+const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
+  baseSetupWithStore(ui, { router: { initialEntries: ["/manage/User"] }, ...options });
 
 // SideMenu, Header, TabsBar render as real components:
 // - SideMenu has data-testid="side-menu" on its root element
@@ -16,26 +20,7 @@ describe("Layout", () => {
   const baseUiState = uiSliceReducer(undefined, { type: "@@INIT" });
   const reducers = { user: userSliceReducer, ui: uiSliceReducer };
 
-  beforeEach(() => {
-    // Set path to /manage/User so TabsBar renders
-    (globalThis as any).mockLocation = {
-      pathname: "/manage/User",
-      search: "",
-      hash: "",
-      state: null,
-      key: "default",
-    };
-  });
 
-  afterEach(() => {
-    (globalThis as any).mockLocation = {
-      pathname: "/",
-      search: "",
-      hash: "",
-      state: null,
-      key: "default",
-    };
-  });
 
   it("デフォルトで SideMenu/Header/TabsBar/children を表示する", () => {
     setupWithStore(

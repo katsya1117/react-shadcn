@@ -10,9 +10,9 @@ import {
 } from "@/redux/slices/centerSlice";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
+import { mockNavigate, mockParams } from "@mocks/react-router";
 import { CenterEdit } from "./CenterEdit";
 
-const mockNavigate = (globalThis as any).mockNavigate as jest.Mock;
 
 jest.mock("@/pages/CenterTabsShell", () => ({
   __esModule: true,
@@ -82,11 +82,11 @@ const renderEdit = (target: CenterInfo | undefined = tokyo) =>
 describe("CenterEdit", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (globalThis as any).mockParams = { center_cd: "c001" };
+    mockParams({ center_cd: "c001" });
   });
 
   afterEach(() => {
-    (globalThis as any).mockParams = {};
+    mockParams({});
   });
 
   it("初期表示で getCenterInfo を dispatch する", () => {
@@ -110,7 +110,7 @@ describe("CenterEdit", () => {
   });
 
   it("別センターの取得結果が残っていても表示しない（取得失敗時はデフォルト表示）", () => {
-    (globalThis as any).mockParams = { center_cd: "x999" };
+    mockParams({ center_cd: "x999" });
     renderEdit();
 
     expect(screen.getByText("センター編集")).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("CenterEdit", () => {
   });
 
   it("center_cd が無いときは '-' を表示する", () => {
-    (globalThis as any).mockParams = {};
+    mockParams({});
     renderEdit(undefined);
 
     expect(screen.getByText("センターコード: -")).toBeInTheDocument();

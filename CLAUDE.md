@@ -106,8 +106,8 @@ The SS page (`src/pages/SS.tsx`) manages Box folder collaboration. Key points:
 
 ### Testing
 
-Jest uses `ts-jest` with ESM. Key mocks in `test/jest.setup.ts`:
-- `react-router` — all hooks (useLocation, useNavigate, useParams, etc.)
+Jest uses `ts-jest` (CommonJS). Guide for writing tests: `test/README.md`. Key mocks:
+- `react-router` — auto-mocked in every test by the root `__mocks__/react-router.tsx`, but only `useNavigate` and `useParams` are faked; everything else (`MemoryRouter`, `NavLink`, `Navigate`, `useLocation`, …) is real. Import `mockNavigate`, `mockParams` from `@mocks/react-router`; values reset before each test. To test real routing behavior, put `jest.unmock("react-router")` at the top of the test file. Screens that use `NavLink` / `Navigate` / `useLocation` need a real `MemoryRouter`: `setupWithStore(ui, { reducers, router: { initialEntries: [...] } })`.
 - `@/components/ui/tabs`
 - `@/components/layout/Layout`
 - `@/components/common/AutoComplete/AutoCompleteMulti`

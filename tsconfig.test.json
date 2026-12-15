@@ -14,7 +14,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@test-utils": ["./test/test-utils/index.ts"]
+      "@test-utils": ["./test/test-utils/index.ts"],
+      "@mocks/*": ["./__mocks__/*"]
     },
     // テストコードでは未使用ローカル/引数の厳格チェックを外す（lint 側で担保）
     "noUnusedLocals": false,

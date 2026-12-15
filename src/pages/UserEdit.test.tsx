@@ -9,8 +9,13 @@ import {
 } from "@/redux/slices/userSlice";
 import { autoCompleteReducer } from "@/redux/slices/autoCompleteSlice";
 import { screen, waitFor, fireEvent } from "@testing-library/react";
-import { setupWithStore } from "@test-utils";
+import { setupWithStore as baseSetupWithStore } from "@test-utils";
+import { mockNavigate, mockParams } from "@mocks/react-router";
 import { UserEdit } from "./UserEdit";
+
+// このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は true）
+const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
+  baseSetupWithStore(ui, { router: true, ...options });
 
 // =============================================================================
 // このファイルの非同期テストの読み方（詳細は test/README.md「7. 非同期テスト」）
@@ -83,12 +88,12 @@ const makeStore = (overrides: {
 // ----- tests ----- //
 describe("UserEdit", () => {
   beforeEach(() => {
-    (globalThis as any).mockParams = { user_cd: "u123" };
+    mockParams({ user_cd: "u123" });
   });
 
   afterEach(() => {
     jest.clearAllMocks();
-    (globalThis as any).mockParams = {};
+    mockParams({});
   });
 
   it("初期表示で getUserInfo と getPermissionList を dispatch する", async () => {
@@ -204,8 +209,7 @@ describe("UserEdit", () => {
   });
 
   it("削除成功後はユーザー検索へ戻し、遷移先でtoastを出すstateを渡す", async () => {
-    const mockNavigate = (globalThis as any).mockNavigate as jest.Mock;
-    const { user, dispatchSpy } = makeStore();
+        const { user, dispatchSpy } = makeStore();
 
     // ① 準備: removeUser を「成功する thunk」に偽装（.unwrap() が resolve）
     const removeResult = { type: "user/removeUser/fulfilled", payload: true };
@@ -725,7 +729,7 @@ describe("UserEdit", () => {
   });
 
   it("user_cd が undefined のとき useEffect の早期 return が呼ばれる（line 239）", async () => {
-    (globalThis as any).mockParams = {};
+    mockParams({});
     const { dispatchSpy } = makeStore();
     await waitFor(() => {
       expect(dispatchSpy).not.toHaveBeenCalledWith(

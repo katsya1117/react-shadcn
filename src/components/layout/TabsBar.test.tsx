@@ -159,13 +159,6 @@ describe("TabsBar", () => {
     );
     setup(<TabsBar />, { wrapper: Wrapper });
 
-    (globalThis as any).mockLocation = {
-      pathname: UrlPath.UserManage,
-      search: "",
-      hash: "",
-      state: null,
-      key: "default",
-    };
 
     // act(async) で「dispatch による state 更新 → 再描画」を完了まで進めてから検証する。
     // store.dispatch を React の外から呼ぶと、囲まないと「act でラップしろ」warning が出る。
@@ -189,13 +182,6 @@ describe("TabsBar", () => {
     );
     setup(<TabsBar />, { wrapper: Wrapper });
 
-    (globalThis as any).mockLocation = {
-      pathname: UrlPath.System,
-      search: "",
-      hash: "",
-      state: null,
-      key: "default",
-    };
 
     await act(async () => {
       store.dispatch(

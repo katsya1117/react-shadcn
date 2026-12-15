@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals";
 import React from "react";
 import { act, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Route, Routes } from "react-router";
 
 // 非同期テストの読み方は test/README.md「7. 非同期テスト」を参照。
 // 要点だけ: ① 準備（API/thunk を Promise で偽装）→ ② 操作（await user.click）→ ③ 待つ（await waitFor）。
@@ -119,6 +119,7 @@ import { useFolderNavigation } from "@/hooks/useFolderNavigation";
 import { useAreaAdminGate } from "@/hooks/useAreaAdminGate";
 import { UrlPath } from "@/constants/UrlPath";
 import { setup, setupWithStore } from "@test-utils";
+import { mockNavigate, mockParams } from "@mocks/react-router";
 import {
   SS,
   PathBarSkeleton,
@@ -154,16 +155,27 @@ const makeBoxExplorerMock = (
   ...overrides,
 });
 
-const makeStore = (
-  ssPreload?: Partial<ReturnType<typeof ssSliceReducer>>,
-  userPreload?: Partial<ReturnType<typeof userSliceReducer>>,
-  autoCompletePreload?: Partial<ReturnType<typeof autoCompleteSliceReducer>>,
-) => {
+const makeStore = ({
+  ss: ssPreload,
+  user: userPreload,
+  autoComplete: autoCompletePreload,
+  ui = <SS />,
+  router = true,
+}: {
+  ss?: Partial<ReturnType<typeof ssSliceReducer>>;
+  user?: Partial<ReturnType<typeof userSliceReducer>>;
+  autoComplete?: Partial<ReturnType<typeof autoCompleteSliceReducer>>;
+  /** 描画する画面。Route を 2 つ以上置きたいとき（URL から folderId を取る、リダイレクト先を置く）だけ、Routes で包んだものを渡す */
+  ui?: React.ReactElement;
+  /** MemoryRouter で包むか（true）、開く URL を渡すか（{ initialEntries }） */
+  router?: boolean | { initialEntries: string[] };
+} = {}) => {
   const userBase = userSliceReducer(undefined, { type: "@@INIT" });
   const ssBase = ssSliceReducer(undefined, { type: "@@INIT" });
   const autoBase = autoCompleteSliceReducer(undefined, { type: "@@INIT" });
 
-  return setupWithStore(<SS />, {
+  return setupWithStore(ui, {
+    router,
     reducers: {
       user: userSliceReducer,
       ss: ssSliceReducer,
@@ -186,7 +198,6 @@ const dispatchUnwrapRejectsWith = (error: unknown) =>
   }) as never;
 
 beforeEach(() => {
-  (globalThis as any).mockParams = { rootFolderId: VALID_ROOT_FOLDER_ID };
   (useFolderNavigation as any).mockReturnValue(makeBoxExplorerMock());
   jest
     .spyOn(BoxApi.prototype, "getFolderCollaborations")
@@ -194,7 +205,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  (globalThis as any).mockParams = {};
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
@@ -210,30 +220,24 @@ describe("画面に入る（入口の判定）", () => {
     mockGate("allowed");
   });
 
+  // folderId は、本物の useParams が URL から取る。リダイレクトされたら、ShareArea の目印の画面が出る
+  const entryUi = (
+    <Routes>
+      <Route path={UrlPath.ShareArea} element={<div>ShareArea</div>} />
+      <Route path={UrlPath.SS} element={<SS />} />
+    </Routes>
+  );
+  const validUrl = `${UrlPath.ShareArea}/${VALID_ROOT_FOLDER_ID}`;
 
 
-  it("[EN-01] 許可されていない folderId は ShareArea へリダイレクトする", () => {
-    (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
-    setup(
-      <MemoryRouter initialEntries={["/job/ShareArea/invalid-id"]}>
-        <Routes>
-          <Route path={UrlPath.ShareArea} element={<div>ShareArea</div>} />
-          <Route path={UrlPath.SS} element={<SS />} />
-        </Routes>
-      </MemoryRouter>,
-    );
+
+  it("[EN-01] 許可されていない（無効な）folderId は ShareArea へリダイレクトする", () => {
+    makeStore({ ui: entryUi, router: { initialEntries: [`${UrlPath.ShareArea}/invalid-id`] } });
     expect(screen.getByText("ShareArea")).toBeInTheDocument();
   });
 
-  it("[EN-01] 無効な folderId のとき、Navigate で ShareArea の URL に切り替える", () => {
-    (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
-    makeStore();
-    // Navigate mock が mockLocation を ShareArea に更新する
-    expect((globalThis as any).mockLocation.pathname).toContain("ShareArea");
-  });
-
   it("[EN-01] 有効な領域のフォルダ ID なら、コラボレーションパネルを表示する", async () => {
-    makeStore();
+    makeStore({ ui: entryUi, router: { initialEntries: [validUrl] } });
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -241,7 +245,7 @@ describe("画面に入る（入口の判定）", () => {
 
   it("[EN-02] 確認中は、SSContent を作らない（BoxManager・コラボレーションパネルも出ない）", () => {
     mockGate("checking");
-    makeStore();
+    makeStore({ ui: entryUi, router: { initialEntries: [validUrl] } });
     expect(screen.queryByTestId("collaboration-panel")).not.toBeInTheDocument();
     expect(screen.queryByTestId("box-manager")).not.toBeInTheDocument();
     expect(useFolderNavigation).not.toHaveBeenCalled();
@@ -250,15 +254,19 @@ describe("画面に入る（入口の判定）", () => {
   it("[EN-04] 管理者でないときは、SSContent を作らず、ShareArea へ戻し、復元用の保存状態を破棄して通知する", async () => {
     mockGate("denied");
     const { store } = makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      currentFolder: { id: "child-1", name: "child" },
-      folderHistory: [VALID_ROOT_FOLDER_ID, "child-1"],
-      historyIndex: 1,
-    } as any);
+      ui: entryUi,
+      router: { initialEntries: [validUrl] },
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        currentFolder: { id: "child-1", name: "child" },
+        folderHistory: [VALID_ROOT_FOLDER_ID, "child-1"],
+        historyIndex: 1,
+      } as any,
+    });
 
     expect(screen.queryByTestId("collaboration-panel")).not.toBeInTheDocument();
     expect(useFolderNavigation).not.toHaveBeenCalled();
-    expect((globalThis as any).mockLocation.pathname).toContain("ShareArea");
+    expect(screen.getByText("ShareArea")).toBeInTheDocument();
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
         "この領域の管理者のみ利用できます",
@@ -271,7 +279,7 @@ describe("画面に入る（入口の判定）", () => {
   });
 
   it("[H-04] 管理者と確認できたら、領域のルートフォルダ ID・名前・ラベルを保存して、SSContent を描画する", async () => {
-    const { store } = makeStore();
+    const { store } = makeStore({ ui: entryUi, router: { initialEntries: [validUrl] } });
 
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
@@ -285,8 +293,12 @@ describe("画面に入る（入口の判定）", () => {
 
   it("[H-05] 別の領域が保存されていても、その領域に入ったら、入った領域の情報で上書きしてから、SSContent を描画する", async () => {
     const { store } = makeStore({
-      currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
-    } as any);
+      ui: entryUi,
+      router: { initialEntries: [validUrl] },
+      ss: {
+        currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
+      } as any,
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
@@ -300,19 +312,23 @@ describe("画面に入る（入口の判定）", () => {
 
   it("[H-06] 確認中は、領域を保存しない", () => {
     mockGate("checking");
-    const { store } = makeStore();
+    const { store } = makeStore({ ui: entryUi, router: { initialEntries: [validUrl] } });
     expect((store.getState() as any).ss.currentCenter).toBeUndefined();
   });
 
   it("[H-07] 管理者でないときは、保存してあった領域を破棄する", async () => {
     mockGate("denied");
     const { store } = makeStore({
-      currentCenter: {
-        rootFolderId: VALID_ROOT_FOLDER_ID,
-        rootFolderName: "qms",
-        label: "QMS事務局",
-      },
-    } as any);
+      ui: entryUi,
+      router: { initialEntries: [validUrl] },
+      ss: {
+        currentCenter: {
+          rootFolderId: VALID_ROOT_FOLDER_ID,
+          rootFolderName: "qms",
+          label: "QMS事務局",
+        },
+      } as any,
+    });
 
     await waitFor(() => {
       expect((store.getState() as any).ss.currentCenter).toBeUndefined();
@@ -323,6 +339,10 @@ describe("画面に入る（入口の判定）", () => {
 // ===== 7.2 復元 =====
 
 describe("復元（前回の場所から再開）", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[RS-04] 復元中は、パスバーとコラボレーションパネルを出さない（スケルトンにする）", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({ isRestoring: true }),
@@ -348,9 +368,11 @@ describe("復元（前回の場所から再開）", () => {
 
   it("[IN-01] 保存された履歴の先頭が、領域のルートでないとき、ルートを先頭に並べ替えて、画面を表示する", async () => {
     makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      folderHistory: ["other-folder", VALID_ROOT_FOLDER_ID],
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        folderHistory: ["other-folder", VALID_ROOT_FOLDER_ID],
+      } as any,
+    });
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -363,9 +385,11 @@ describe("復元（前回の場所から再開）", () => {
 
   it("[IN-01] 保存された履歴が空のとき、ルートだけの履歴にして、画面を表示する", async () => {
     makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      folderHistory: [],
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        folderHistory: [],
+      } as any,
+    });
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -382,9 +406,11 @@ describe("復元（前回の場所から再開）", () => {
       pathCollection: { entries: [] },
     };
     makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      currentFolder: savedFolder,
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        currentFolder: savedFolder,
+      } as any,
+    });
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -406,30 +432,36 @@ describe("復元（前回の場所から再開）", () => {
     jest.clearAllMocks();
     const saved = { id: "child-saved", name: "saved-child", pathCollection: { entries: [] } };
     makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      currentFolder: saved,
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        currentFolder: saved,
+      } as any,
+    });
     await waitFor(() => expect(useFolderNavigation).toHaveBeenCalled());
     expect((useFolderNavigation as any).mock.calls.at(-1)[0].initialFolder).toEqual(saved);
   });
 
   it("[IN-03] 保存された履歴の位置を、初期の位置にする。保存が無ければ 0", async () => {
     makeStore({
-      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
-      folderHistory: [VALID_ROOT_FOLDER_ID, "child"],
-      historyIndex: 1,
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+        folderHistory: [VALID_ROOT_FOLDER_ID, "child"],
+        historyIndex: 1,
+      } as any,
+    });
     await waitFor(() => expect(useFolderNavigation).toHaveBeenCalled());
     expect((useFolderNavigation as any).mock.calls.at(-1)[0].savedIndex).toBe(1);
   });
 
   it("[H-08] 別の領域の復元用の状態が、残っていても、この領域には、ルートから入る（前の領域の記憶を使わない）", async () => {
     makeStore({
-      currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
-      currentFolder: { id: "other-child", name: "other-child", pathCollection: { entries: [] } },
-      folderHistory: ["other-root", "other-child"],
-      historyIndex: 1,
-    } as any);
+      ss: {
+        currentCenter: { rootFolderId: "other-root", rootFolderName: "other", label: "他のセンター" },
+        currentFolder: { id: "other-child", name: "other-child", pathCollection: { entries: [] } },
+        folderHistory: ["other-root", "other-child"],
+        historyIndex: 1,
+      } as any,
+    });
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
@@ -447,6 +479,10 @@ describe("復元（前回の場所から再開）", () => {
 // ===== 7.3 フォルダの移動 =====
 
 describe("フォルダの移動と、右カラムのフォルダ名", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[FM-02] 現在フォルダの ID が '0'（名前が空）のとき、右カラムのフォルダ名は「対象フォルダ」と表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
@@ -504,6 +540,10 @@ describe("フォルダの移動と、右カラムのフォルダ名", () => {
 // ===== 7.4 コラボレーター一覧（表示） =====
 
 describe("コラボレーター一覧の表示", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[CL-12] 現在のフォルダに直接設定された行は、「継承」と表示しない", async () => {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
@@ -793,6 +833,10 @@ describe("コラボレーター一覧の表示", () => {
 // ===== 7.4 コラボレーター一覧（取得） =====
 
 describe("コラボレーター一覧の取得タイミング", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   const fetchSpy = () => BoxApi.prototype.getFolderCollaborations as unknown as jest.Mock;
 
   it("[CL-01] 表示したとき、現在のフォルダの一覧を取得する", async () => {
@@ -953,6 +997,10 @@ describe("コラボレーター一覧の取得タイミング", () => {
 // ===== 7.4 コラボレーター一覧（取得中・失敗・0 件の判定） =====
 
 describe("コラボレーター一覧の状態の判定", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   const panel = () => screen.getByTestId("collaboration-panel");
   const listState = () => ({
     loading: panel().getAttribute("data-list-loading"),
@@ -990,20 +1038,22 @@ describe("コラボレーター一覧の状態の判定", () => {
       .spyOn(BoxApi.prototype, "getFolderCollaborations")
       .mockRejectedValue(new Error("fetch fail"));
     makeStore({
-      collaborationsByFolderId: {
-        [VALID_ROOT_FOLDER_ID]: {
-          items: [
-            {
-              id: "c1",
-              role: "viewer",
-              can_view_path: true,
-              accessible_by: { id: "u1", name: "Old User", type: "user" },
-              item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
-            } as any,
-          ],
-          status: "succeeded",
-        },
-      } as any,
+      ss: {
+        collaborationsByFolderId: {
+          [VALID_ROOT_FOLDER_ID]: {
+            items: [
+              {
+                id: "c1",
+                role: "viewer",
+                can_view_path: true,
+                accessible_by: { id: "u1", name: "Old User", type: "user" },
+                item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+              } as any,
+            ],
+            status: "succeeded",
+          },
+        } as any,
+      },
     });
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
@@ -1024,6 +1074,10 @@ describe("コラボレーター一覧の状態の判定", () => {
 // ===== 7.9 「ShareArea に戻る」 =====
 
 describe("「ShareArea に戻る」", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[SB-01] 押すと、領域の現在フォルダと履歴を破棄し、ShareArea 画面へ移動する", async () => {
     const { user, store } = makeStore();
     // 画面に入ると、領域の切り替えで保存が空になるので、入った後に、保存された状態を作る
@@ -1043,25 +1097,27 @@ describe("「ShareArea に戻る」", () => {
     expect(ss.currentFolder).toBeUndefined();
     expect(ss.folderHistory).toEqual([]);
     expect(ss.historyIndex).toBe(0);
-    expect((globalThis as any).mockNavigate).toHaveBeenCalledWith(UrlPath.ShareArea);
+    expect(mockNavigate).toHaveBeenCalledWith(UrlPath.ShareArea);
   });
 
   it("[SB-02] 押した後は、一覧があっても取得中として渡し、空やエラーを見せない", async () => {
     const { user } = makeStore({
-      collaborationsByFolderId: {
-        [VALID_ROOT_FOLDER_ID]: {
-          items: [
-            {
-              id: "c1",
-              role: "viewer",
-              can_view_path: true,
-              accessible_by: { id: "u1", name: "User1", type: "user" },
-              item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
-            } as any,
-          ],
-          status: "succeeded",
-        },
-      } as any,
+      ss: {
+        collaborationsByFolderId: {
+          [VALID_ROOT_FOLDER_ID]: {
+            items: [
+              {
+                id: "c1",
+                role: "viewer",
+                can_view_path: true,
+                accessible_by: { id: "u1", name: "User1", type: "user" },
+                item: { id: VALID_ROOT_FOLDER_ID, type: "folder", name: "qms" },
+              } as any,
+            ],
+            status: "succeeded",
+          },
+        } as any,
+      },
     });
     await waitFor(() =>
       expect(screen.getByTestId("collaboration-panel")).toHaveAttribute(
@@ -1086,6 +1142,10 @@ describe("「ShareArea に戻る」", () => {
 // ===== 7.5 コラボレーターの追加 =====
 
 describe("コラボレーターの追加", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[AD-01] 追加する相手を選んでいないとき、追加ボタンを押しても何も起きない", async () => {
     const { user } = makeStore();
     await waitFor(() =>
@@ -1177,11 +1237,7 @@ describe("コラボレーターの追加", () => {
       .mockResolvedValue({ data: {} as any });
 
     // groups に "new-user" を追加 → department 判定
-    const { user } = makeStore(
-      undefined,
-      undefined,
-      { groups: [{ value: "new-user", label: "New User Group" }] },
-    );
+    const { user } = makeStore({ autoComplete: { groups: [{ value: "new-user", label: "New User Group" }] } });
     await waitFor(() =>
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument(),
     );
@@ -1280,6 +1336,10 @@ describe("コラボレーターの追加", () => {
 // ===== 7.6 ロール変更 =====
 
 describe("コラボレーターのロール変更", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[RL-03] ロール変更に成功したら、成功を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "updateCollaboration")
@@ -1338,6 +1398,10 @@ describe("コラボレーターのロール変更", () => {
 // ===== 7.7 コラボレーターの削除 =====
 
 describe("コラボレーターの削除", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[RM-03] 削除に成功したら、成功を通知する", async () => {
     jest
       .spyOn(BoxApi.prototype, "deleteCollaborations")
@@ -1378,6 +1442,10 @@ describe("コラボレーターの削除", () => {
 // ===== 7.8 パスバー =====
 
 describe("パスバー", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[PB-04] コピーに成功したら、クリップボードに書き込み、成功を通知する", async () => {
     const writeSpy = jest
       .spyOn(navigator.clipboard, "writeText")
@@ -1430,7 +1498,7 @@ describe("パスバー", () => {
   it("[PB-06] Box Drive で開くと、C:\\Users\\{ユーザーID}\\Box\\{フォルダ名} を isexplorer: の URI にして開く", async () => {
     const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
 
-    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    const { user } = makeStore({ user: { loginUserCd: "u001" } });
     await waitFor(() =>
       expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
     );
@@ -1459,7 +1527,7 @@ describe("パスバー", () => {
     );
     const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
 
-    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    const { user } = makeStore({ user: { loginUserCd: "u001" } });
     await waitFor(() =>
       expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
     );
@@ -1474,7 +1542,7 @@ describe("パスバー", () => {
   it("[PB-06] ユーザー ID が無い（undefined）とき、ユーザー名の部分を空にしたパスで開く（現状の動き）", async () => {
     const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
     // loginUserCd を undefined にして userCd ?? "" の右辺を実行させる
-    const { user } = makeStore(undefined, { loginUserCd: undefined as any });
+    const { user } = makeStore({ user: { loginUserCd: undefined as any } });
     await waitFor(() =>
       expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
     );
@@ -1510,7 +1578,7 @@ describe("パスバー", () => {
       }),
     );
     const openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
-    const { user } = makeStore(undefined, { loginUserCd: "u001" });
+    const { user } = makeStore({ user: { loginUserCd: "u001" } });
     await waitFor(() =>
       expect(screen.getByTestId("path-bar")).toBeInTheDocument(),
     );
@@ -1525,6 +1593,10 @@ describe("パスバー", () => {
 // ===== 7.10 Box のアクセストークン・8 表示状態 =====
 
 describe("Box の表示とスケルトン", () => {
+  beforeEach(() => {
+    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+  });
+
   it("[ST-01] アクセストークンが無いとき、「Box に接続中...」を表示する", async () => {
     makeStore();
     await waitFor(() => {
@@ -1543,7 +1615,7 @@ describe("Box の表示とスケルトン", () => {
     };
     localStorage.setItem("box_dev_token", "local-token");
 
-    makeStore(undefined, { isLogin: true });
+    makeStore({ user: { isLogin: true } });
 
     await waitFor(() => {
       expect(mockShow).toHaveBeenCalledWith(
@@ -1558,12 +1630,14 @@ describe("Box の表示とスケルトン", () => {
   });
 
   it("[ST-02] アクセストークンがあるとき、Box の表示領域を出す", async () => {
-    makeStore(undefined, {
-      isLogin: true,
-      box: {
-        boxAccountId: "acc1",
-        token: { accessToken: "test-token" } as any,
-        tokenDt: Date.now(),
+    makeStore({
+      user: {
+        isLogin: true,
+        box: {
+          boxAccountId: "acc1",
+          token: { accessToken: "test-token" } as any,
+          tokenDt: Date.now(),
+        },
       },
     });
     await waitFor(() => {

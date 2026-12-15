@@ -5,10 +5,14 @@ import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { getUserList, userSliceReducer } from "@/redux/slices/userSlice";
 import { configureStore } from "@reduxjs/toolkit";
 import { screen, waitFor } from "@testing-library/react";
-import { createMockPagination, setup, setupWithStore } from "@test-utils";
+import { createMockPagination, setup, setupWithStore as baseSetupWithStore } from "@test-utils";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router";
 import UserManage from "./UserManage";
+
+// このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は true）
+const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
+  baseSetupWithStore(ui, { router: true, ...options });
 
 const mockedGetUserList = getUserList as unknown as jest.MockedFunction<
   typeof getUserList

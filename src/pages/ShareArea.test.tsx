@@ -1,6 +1,7 @@
 import { jest } from "@jest/globals";
 import { screen, waitFor, within } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
+import { mockNavigate } from "@mocks/react-router";
 import { ShareArea } from "./ShareArea";
 import { MOCK_MY_CENTER_AREAS, SHARE_AREAS } from "@/config/shareAreaConfig";
 import { userSliceReducer } from "@/redux/slices/userSlice";
@@ -41,9 +42,6 @@ const renderShareArea = (
     },
   });
 
-const mockNavigate = (
-  globalThis as unknown as { mockNavigate: ReturnType<typeof jest.fn> }
-).mockNavigate;
 
 beforeEach(() => {
   mockNavigate.mockClear();

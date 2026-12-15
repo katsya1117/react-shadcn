@@ -4,9 +4,9 @@ import { UrlPath } from "@/constants/UrlPath";
 import { centerSliceReducer, createCenter } from "@/redux/slices/centerSlice";
 import { screen, waitFor } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
+import { mockNavigate } from "@mocks/react-router";
 import { CenterCreate } from "./CenterCreate";
 
-const mockNavigate = (globalThis as any).mockNavigate as jest.Mock;
 
 jest.mock("@/pages/CenterTabsShell", () => ({
   __esModule: true,

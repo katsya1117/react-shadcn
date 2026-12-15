@@ -2,11 +2,11 @@ import { jest } from "@jest/globals";
 import { UrlPath } from "@/constants/UrlPath";
 import { screen } from "@testing-library/react";
 import { setup } from "@test-utils";
+import { mockNavigate } from "@mocks/react-router";
 import { MemoryRouter } from "react-router";
 import { UserTabsShell } from "./UserTabsShell";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mockNavigate = (globalThis as any).mockNavigate as jest.Mock;
 
 // 非同期は await user.click（タブ押下）のみ。押下で navigate される引数を検証する。
 // クリックで navigate は同期的に呼ばれるため waitFor 不要。考え方は test/README.md「7」を参照。

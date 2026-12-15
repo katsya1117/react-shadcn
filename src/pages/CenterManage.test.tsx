@@ -6,10 +6,14 @@ import {
 } from "@/redux/slices/centerSlice";
 import { toast } from "@/components/ui/sonner";
 import { screen, waitFor } from "@testing-library/react";
-import { createMockPagination, setupWithStore } from "@test-utils";
+import { createMockPagination, setupWithStore as baseSetupWithStore } from "@test-utils";
+import { mockNavigate } from "@mocks/react-router";
 import { CenterManage } from "./CenterManage";
 
-const mockNavigate = (globalThis as any).mockNavigate as jest.Mock;
+// このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は { initialEntries: ["/manage/Center"] }）
+const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
+  baseSetupWithStore(ui, { router: { initialEntries: ["/manage/Center"] }, ...options });
+
 
 const reducers = { center: centerSliceReducer };
 const baseCenterState = centerSliceReducer(undefined, { type: "@@INIT" });
@@ -70,13 +74,6 @@ const searchedState = (
 describe("CenterManage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (globalThis as any).mockLocation = {
-      pathname: "/manage/Center",
-      search: "",
-      hash: "",
-      state: null,
-      key: "default",
-    };
   });
 
   it("初期表示（未検索）のときは、検索結果やメッセージが表示されない", () => {
@@ -190,10 +187,14 @@ describe("CenterManage", () => {
   });
 
   it("削除完了stateがあるときはtoastを表示し、stateをクリアする", async () => {
-    (globalThis as any).mockLocation.state = { deletedCenterCd: "c001" };
     setupWithStore(<CenterManage />, {
       reducers,
       preloadedState: basePreloadedState,
+      router: {
+        initialEntries: [
+          { pathname: "/manage/Center", state: { deletedCenterCd: "c001" } },
+        ],
+      },
     });
 
     await waitFor(() => {

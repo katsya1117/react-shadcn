@@ -13,8 +13,8 @@ const config: Config = {
     // パスエイリアス
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@test-utils$": "<rootDir>/test/test-utils/index.ts",
+    "^@mocks/(.*)$": "<rootDir>/__mocks__/$1",
     // 外部パッケージのスタブ（実体は test/mocks/）
-    "^react-router$": "<rootDir>/test/mocks/react-router.ts",
     "^lucide-react$": "<rootDir>/test/mocks/lucideReactMock.tsx",
     "^@vanilla-extract/css$": "<rootDir>/test/mocks/vanillaExtractMock.js",
     // CSS / アセットのスタブ

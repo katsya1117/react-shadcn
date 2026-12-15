@@ -198,7 +198,7 @@ describe("SharedAreaFilter", () => {
 | `setup(ui)` | ストアを使わない部品 | `{ user, ...描画結果 }` |
 | `setupWithStore(ui, { reducers, preloadedState })` | `useSelector` を使う部品 | 上に加えて `{ store, dispatchSpy }` |
 
-`setupWithStore` は、本物のストアと `MemoryRouter` を用意します。`reducers` には、**対象が読むスライスだけ**渡します。
+`setupWithStore` は、本物のストアを用意します。`reducers` には、**対象が読むスライスだけ**渡します。`MemoryRouter` は、**`router` オプションを渡したときだけ**包みます（`router: true`、または最初の URL を決める `router: { initialEntries: ["/manage/User"] }`）。省略すると、包みません。
 
 ### 3.3 要素を探す
 
@@ -282,7 +282,7 @@ describe("SharedAreaFilter", () => {
 | ② | `jest.mock("@/x", () => ({ … }))` | その場に書いた内容 | そのテストだけで使う |
 | ③ | `__mocks__` ファイル + `jest.mock("@/x")` | そのファイルの内容 | 複数のテストで使い回す |
 | ④ | `jest.spyOn` | 1 つのメソッドだけ偽物 | 1 か所だけ失敗させたい |
-| ⑤ | `jest.config.ts` の `moduleNameMapper` | `test/mocks/` の内容 | 全テスト共通（**テストには何も書かない**） |
+| ⑤ | `jest.config.ts` の `moduleNameMapper` | `test/mocks/` の内容 | 全テスト共通（**テストには何も書かない**）。CSS、画像、アイコン用 |
 
 **② の例**
 
@@ -329,14 +329,45 @@ jest.mock("@/components/common/Information/Information", () => ({
 
 | 対象 | テストでの扱い |
 |---|---|
-| `react-router` | `globalThis.mockParams` で URL の値を指定し、`globalThis.mockNavigate` で移動先を確かめる |
+| `react-router` | `useNavigate` と `useParams` だけ偽物（直下の `__mocks__/react-router.tsx`）。あとは本物。`mockNavigate`、`mockParams` で操作する |
 | `lucide-react` | アイコンは `data-testid="chevron-up"` のような要素になる。**一覧に無いアイコンは `undefined`**（8.2） |
 | CSS、画像 | 空 |
 
+**`react-router` の偽物と、本物にする方法**
+
+直下の [`__mocks__/react-router.tsx`](../__mocks__/react-router.tsx) が、**全テストで自動的に効きます**。偽物にしているのは、**2 つだけ**です。`MemoryRouter`、`NavLink`、`Navigate`、`useLocation` などは、本物です。
+
+| 偽物 | 動き | テストからの操作 |
+|---|---|---|
+| `useNavigate()` | `mockNavigate`（`jest.fn()`）を返す | `expect(mockNavigate).toHaveBeenCalledWith("/a")` |
+| `useParams()` | **`mockParams` を呼んだテストだけ**、その値を返す。呼ばなければ本物（`Routes` の `path` から取れる） | `mockParams({ id: "1" })` |
+
 ```ts
-(globalThis as any).mockParams = { rootFolderId: "370613768434" };  // useParams() が返す値
-expect((globalThis as any).mockNavigate).toHaveBeenCalledWith("/job/ShareArea");
+import { mockNavigate, mockParams } from "@mocks/react-router";
 ```
+
+値は、各テストの前に、自動で初期値に戻ります（`test/jest.setup.ts`）。
+
+**ルーターの動きそのものを確かめたいテストは、偽物が効いていると意味がありません。** ファイルの先頭に `jest.unmock("react-router")` を書いて、本物にします（実例: `SideMenu.routing.test.tsx`）。
+
+**Router が要るテスト**（`NavLink`、`Navigate`、`useLocation` を使う画面）は、本物の `MemoryRouter` で包みます。
+
+```ts
+setupWithStore(<CenterManage />, {
+  reducers,
+  router: { initialEntries: ["/manage/Center"] },    // 最初の URL。省略（router なし）だと、包まない
+});
+// query や state も渡すときは、{ pathname, search, state } で書く
+// router: { initialEntries: [{ pathname: "/manage/Center", state: { deletedCenterCd: "c001" } }] }
+```
+
+`Router` を自分で組むとき（`setupWithStore` を使わないとき）は、`MemoryRouter initialEntries={[path]}` で包みます。
+
+**遷移を確かめる**
+
+- `useNavigate` で遷移する → `mockNavigate` の呼び出しを確かめる。
+- `Navigate`（リダイレクト）で遷移する → 本物の `Routes` で包み、**遷移先の目印の画面が出る**ことを確かめる（実例: `SS.test.tsx`）。
+- `NavLink` の選択中の表示 → 本物なので、`aria-current="page"` で確かめる（実例: `SideMenu.routing.test.tsx`）。
 
 ### 4.6 `__mocks__` ファイルを作る
 
