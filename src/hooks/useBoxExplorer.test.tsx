@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 describe("useBoxExplorer: 表示", () => {
-  it("ログイン済みでトークンがあれば、ルートとトークンを渡して show() する", () => {
+  it("[BX-01] ログイン済みでトークンがあれば、ルートとトークンを渡して show() する", () => {
     const instances = installExplorer();
     setupHook({ user: loggedIn("test-token") });
 
@@ -124,7 +124,7 @@ describe("useBoxExplorer: 表示", () => {
     );
   });
 
-  it("変更・プレビュー・ダウンロード・共有リンクの操作は、すべて無効にして表示する", () => {
+  it("[BX-02] 変更・プレビュー・ダウンロード・共有リンクの操作は、すべて無効にして表示する", () => {
     const instances = installExplorer();
     setupHook({ user: loggedIn() });
 
@@ -140,7 +140,7 @@ describe("useBoxExplorer: 表示", () => {
     });
   });
 
-  it("未ログインなら、show() しない（localStorage にトークンがあっても）", () => {
+  it("[BX-03] 未ログインなら、show() しない（localStorage にトークンがあっても）", () => {
     localStorage.setItem("box_dev_token", "dev-123");
     const instances = installExplorer();
 
@@ -150,13 +150,13 @@ describe("useBoxExplorer: 表示", () => {
     expect(result.current.hasBoxToken).toBe(false);
   });
 
-  it("トークンがあるときは hasBoxToken が true（描画先を出してよい）", () => {
+  it("[BX-01] トークンがあるときは hasBoxToken が true（描画先を出してよい）", () => {
     installExplorer();
     const { result } = setupHook({ user: loggedIn() });
     expect(result.current.hasBoxToken).toBe(true);
   });
 
-  it("window.Box がなければ、何も起きない（開発用トークンもなければ警告も出さない）", () => {
+  it("[BX-05] window.Box がなければ、何も起きない（開発用トークンもなければ警告も出さない）", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
     const { result } = setupHook({ user: loggedIn() });
@@ -165,7 +165,7 @@ describe("useBoxExplorer: 表示", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("画面を描画し直しても、show() し直さない（フォルダを移動しても同じ）", () => {
+  it("[BX-06] 画面を描画し直しても、show() し直さない（フォルダを移動しても同じ）", () => {
     const instances = installExplorer();
     const { result, rerender } = setupHook({ user: loggedIn() });
     act(() => navigateListener(instances[0])?.(folder("A")));
@@ -177,7 +177,7 @@ describe("useBoxExplorer: 表示", () => {
 });
 
 describe("useBoxExplorer: 開発用トークン（ローカル開発）", () => {
-  it("有効で開発用トークンがあれば、未ログインでも、そのトークンで show() する", () => {
+  it("[BX-04] 有効で開発用トークンがあれば、未ログインでも、そのトークンで show() する", () => {
     configureBoxDevToken({ enabled: true });
     localStorage.setItem("box_dev_token", "dev-123");
     const instances = installExplorer();
@@ -188,7 +188,7 @@ describe("useBoxExplorer: 開発用トークン（ローカル開発）", () => 
     expect(result.current.hasBoxToken).toBe(true);
   });
 
-  it("Redux にトークンがあっても、開発用トークンを優先する", () => {
+  it("[BX-04] Redux にトークンがあっても、開発用トークンを優先する", () => {
     configureBoxDevToken({ enabled: true });
     localStorage.setItem("box_dev_token", "dev-123");
     const instances = installExplorer();
@@ -198,7 +198,7 @@ describe("useBoxExplorer: 開発用トークン（ローカル開発）", () => 
     expect(instances[0].show.mock.calls[0][1]).toBe("dev-123");
   });
 
-  it("トークンの中身は出さず、長さだけを診断として出す", () => {
+  it("[BX-04] トークンの中身は出さず、長さだけを診断として出す", () => {
     configureBoxDevToken({ enabled: true });
     localStorage.setItem("box_dev_token", "dev-123");
     installExplorer();
@@ -212,7 +212,7 @@ describe("useBoxExplorer: 開発用トークン（ローカル開発）", () => 
     expect(logged).not.toContain("dev-123");
   });
 
-  it("window.Box がないとき、開発用トークンがあれば、警告を出す", () => {
+  it("[BX-05] window.Box がないとき、開発用トークンがあれば、警告を出す", () => {
     configureBoxDevToken({ enabled: true });
     localStorage.setItem("box_dev_token", "dev-123");
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -226,14 +226,14 @@ describe("useBoxExplorer: 開発用トークン（ローカル開発）", () => 
 });
 
 describe("useBoxExplorer: 復元先", () => {
-  it("通常の表示では、currentFolderId を渡さない（ルートから表示）", () => {
+  it("[BX-07] 通常の表示では、currentFolderId を渡さない（ルートから表示）", () => {
     const instances = installExplorer();
     setupHook({ user: loggedIn() });
 
     expect(instances[0].show.mock.calls[0][2]).not.toHaveProperty("currentFolderId");
   });
 
-  it("離脱時のフォルダがあるときは、ルートを経由せず、currentFolderId で直接表示する", () => {
+  it("[BX-07] 離脱時のフォルダがあるときは、ルートを経由せず、currentFolderId で直接表示する", () => {
     const instances = installExplorer();
     setupHook({ user: loggedIn(), restoreTargetId: "child-saved" });
 
@@ -247,7 +247,7 @@ describe("useBoxExplorer: 復元先", () => {
 });
 
 describe("useBoxExplorer: フォルダ移動の状態との連携", () => {
-  it("navigate イベントの購読を、登録前に整理してから行う", () => {
+  it("[BX-08] navigate イベントの購読を、登録前に整理してから行う", () => {
     const instances = installExplorer();
     setupHook({ user: loggedIn() });
 
@@ -255,7 +255,7 @@ describe("useBoxExplorer: フォルダ移動の状態との連携", () => {
     expect(instances[0].addListener).toHaveBeenCalledWith("navigate", expect.any(Function));
   });
 
-  it("navigate イベントが届くと、現在のフォルダと、戻るの可否が更新される", () => {
+  it("[BX-08] navigate イベントが届くと、現在のフォルダと、戻るの可否が更新される", () => {
     const instances = installExplorer();
     const { result } = setupHook({ user: loggedIn() });
     expect(result.current.canGoBack).toBe(false);
@@ -266,7 +266,7 @@ describe("useBoxExplorer: フォルダ移動の状態との連携", () => {
     expect(result.current.canGoBack).toBe(true);
   });
 
-  it("「戻る」を押すと、生成した SDK のインスタンスに navigateTo を指示する", () => {
+  it("[BX-08] 「戻る」を押すと、生成した SDK のインスタンスに navigateTo を指示する", () => {
     const instances = installExplorer();
     const { result } = setupHook({ user: loggedIn() });
     act(() => navigateListener(instances[0])?.(folder("A")));
@@ -276,7 +276,7 @@ describe("useBoxExplorer: フォルダ移動の状態との連携", () => {
     expect(instances[0].navigateTo).toHaveBeenCalledWith(ROOT);
   });
 
-  it("復元中は、ルートの表示が届いたら、前回のフォルダへ移るよう SDK に指示する", () => {
+  it("[BX-08] 復元中は、ルートの表示が届いたら、前回のフォルダへ移るよう SDK に指示する", () => {
     const instances = installExplorer();
     const { result } = setupHook({ user: loggedIn(), restoreTargetId: "child-saved" });
     expect(result.current.isRestoring).toBe(true);
@@ -290,7 +290,7 @@ describe("useBoxExplorer: フォルダ移動の状態との連携", () => {
 });
 
 describe("useBoxExplorer: 破棄", () => {
-  it("画面を離れるとき（unmount）に、hide() で Explorer を破棄する", () => {
+  it("[BX-09] 画面を離れるとき（unmount）に、hide() で Explorer を破棄する", () => {
     const instances = installExplorer();
     const { unmount } = setupHook({ user: loggedIn() });
     expect(instances[0].hide).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ describe("useBoxExplorer: 破棄", () => {
     expect(instances[0].hide).toHaveBeenCalledTimes(1);
   });
 
-  it("show() していない（未ログイン等）ときは、unmount しても hide() を呼ばない", () => {
+  it("[BX-09] show() していない（未ログイン等）ときは、unmount しても hide() を呼ばない", () => {
     const instances = installExplorer();
     const { unmount } = setupHook();
 
@@ -310,7 +310,7 @@ describe("useBoxExplorer: 破棄", () => {
     expect(instances[0].hide).not.toHaveBeenCalled();
   });
 
-  it("hide() が例外を投げても、unmount は失敗しない", () => {
+  it("[BX-09] hide() が例外を投げても、unmount は失敗しない", () => {
     const instances = installExplorer(() => {
       throw new Error("hide fail");
     });
@@ -320,7 +320,7 @@ describe("useBoxExplorer: 破棄", () => {
     expect(instances[0].hide).toHaveBeenCalledTimes(1);
   });
 
-  it("unmount で、navigate の購読も解除する", () => {
+  it("[BX-09] unmount で、navigate の購読も解除する", () => {
     const instances = installExplorer();
     const { unmount } = setupHook({ user: loggedIn() });
     const before = instances[0].removeAllListeners.mock.calls.length;

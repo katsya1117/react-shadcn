@@ -56,7 +56,7 @@ const getRowRoleSelect = (rowIndex = 0) =>
   screen.getAllByTestId("select")[rowIndex + 1];
 
 describe("CollaborationPanel", () => {
-  it("folderName をタイトルに表示する", () => {
+  it("[CL-09] フォルダの名前を、タイトルに表示する", () => {
     renderPanel({ folderName: "My Folder" });
     expect(screen.getByText("My Folder")).toBeInTheDocument();
   });
@@ -86,20 +86,20 @@ describe("CollaborationPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("直接コラボ（user）を行として表示する", () => {
+  it("[CL-10][CL-11] 直接設定の個人を、名前と、人のアイコンで、行として表示する", () => {
     renderPanel({ collaborators: [makeItem()] });
     expect(screen.getByText("User One")).toBeInTheDocument();
     expect(screen.getByTestId("user")).toBeInTheDocument();
   });
 
-  it("department タイプは Building2 アイコンを表示する", () => {
+  it("[CL-11] 部署（department）は、建物のアイコンで表示する", () => {
     renderPanel({
       collaborators: [makeItem({ type: "department", name: "Dept A" })],
     });
     expect(screen.getByTestId("building2")).toBeInTheDocument();
   });
 
-  it("継承コラボ（sourcePath あり）は継承元パスと CornerDownRight を表示する", () => {
+  it("[CL-13] 継承の行に、継承元のパスと、継承のアイコンを表示する", () => {
     renderPanel({
       collaborators: [
         makeItem({}, { isInherited: true, sourcePath: "\\share\\parent" }),
@@ -109,7 +109,7 @@ describe("CollaborationPanel", () => {
     expect(screen.getByText("\\share\\parent")).toBeInTheDocument();
   });
 
-  it("canRemove=false のとき EyeOff と Badge を表示し削除ボタンを出さない", () => {
+  it("[CL-14] 管理対象外の行（canRemove=false）は、閲覧のみのアイコンを出し、削除ボタンとロール選択を出さない", () => {
     renderPanel({
       collaborators: [
         makeItem({ role: "editor", canEdit: false }, { canRemove: false }),
@@ -122,7 +122,7 @@ describe("CollaborationPanel", () => {
     expect(screen.getAllByTestId("select")).toHaveLength(1);
   });
 
-  it("canRemove=false で未知のロールは getRoleLabel フォールバック（role 文字列）を表示する", () => {
+  it("[CL-14] 管理対象外の行で、未知のロールは、ロールの文字列をそのまま表示する", () => {
     renderPanel({
       collaborators: [
         makeItem({ role: "owner" as RoleType, canEdit: false }, { canRemove: false }),
@@ -131,7 +131,7 @@ describe("CollaborationPanel", () => {
     expect(screen.getByText("owner")).toBeInTheDocument();
   });
 
-  it("追加ボタン→確認ダイアログ OK で onAddCollaborator を呼ぶ", async () => {
+  it("[AD-02] 追加ボタンを押し、確認ダイアログで OK すると、追加を実行する", async () => {
     const onAddCollaborator = jest.fn();
     const { user } = renderPanel({
       onAddCollaborator,
@@ -145,7 +145,7 @@ describe("CollaborationPanel", () => {
     expect(onAddCollaborator).toHaveBeenCalledTimes(1);
   });
 
-  it("AutoCompleteSingle の変更で onSelectedCollaboratorChange を呼ぶ", async () => {
+  it("[AD-01] 追加する相手を選ぶと、選択を通知する", async () => {
     const onSelectedCollaboratorChange = jest.fn();
     const { user } = renderPanel({ onSelectedCollaboratorChange });
     await user.selectOptions(screen.getByTestId("auto-complete-single"), "c1");
@@ -155,14 +155,14 @@ describe("CollaborationPanel", () => {
     });
   });
 
-  it("追加フォームの Select 変更で onSelectedRoleChange を呼ぶ", async () => {
+  it("[AD-01] 追加するロールを選ぶと、選択を通知する", async () => {
     const onSelectedRoleChange = jest.fn();
     const { user } = renderPanel({ onSelectedRoleChange });
     await user.selectOptions(getAddRoleSelect(), "editor");
     expect(onSelectedRoleChange).toHaveBeenCalledWith("editor");
   });
 
-  it("行の削除ボタン→確認ダイアログ OK で onRemoveCollaborator を呼ぶ", async () => {
+  it("[RM-02] 削除ボタンを押し、確認ダイアログで OK すると、削除を実行する", async () => {
     const onRemoveCollaborator = jest.fn();
     const item = makeItem();
     const { user } = renderPanel({
@@ -175,7 +175,7 @@ describe("CollaborationPanel", () => {
     expect(onRemoveCollaborator).toHaveBeenCalledWith(item.collaborator);
   });
 
-  it("行のロールを別の値に変更すると確認ダイアログが開き OK で onUpdateCollaboratorRole を呼ぶ", async () => {
+  it("[RL-02] ロールを別の値に変えると、確認ダイアログを開き、OK で更新を実行する", async () => {
     const onUpdateCollaboratorRole = jest.fn();
     const { user } = renderPanel({
       collaborators: [makeItem({ role: "viewer" })],
@@ -193,7 +193,7 @@ describe("CollaborationPanel", () => {
     );
   });
 
-  it("継承コラボのロール変更ダイアログには継承元パスが表示される", async () => {
+  it("[RL-02] 継承の行のロール変更の確認には、継承元のパスを表示する", async () => {
     const { user } = renderPanel({
       collaborators: [
         makeItem(
@@ -208,14 +208,14 @@ describe("CollaborationPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("行のロールを同じ値に変更したときは確認ダイアログを開かない", () => {
+  it("[RL-01] ロールを同じ値に変えたときは、確認ダイアログを開かない", () => {
     renderPanel({ collaborators: [makeItem({ role: "viewer" })] });
     // 現在と同じ "viewer" に変更 → 早期 return で open されない
     fireEvent.change(getRowRoleSelect(), { target: { value: "viewer" } });
     expect(screen.queryByText("OK")).not.toBeInTheDocument();
   });
 
-  it("isBusy=true でも編集可能な行は削除ボタンを描画する（busy スタイル分岐）", () => {
+  it("[AD-06] 操作の実行中も、編集できる行の削除ボタンは、表示したままにする", () => {
     renderPanel({
       isBusy: true,
       collaborators: [makeItem()],
@@ -226,7 +226,7 @@ describe("CollaborationPanel", () => {
     expect(screen.getByTestId("x")).toBeInTheDocument();
   });
 
-  it("ロール変更ダイアログをキャンセルすると onUpdateCollaboratorRole を呼ばない", async () => {
+  it("[RL-02] ロール変更の確認をキャンセルすると、更新を実行しない", async () => {
     const onUpdateCollaboratorRole = jest.fn();
     const { user } = renderPanel({
       collaborators: [makeItem({ role: "viewer" })],
@@ -237,14 +237,14 @@ describe("CollaborationPanel", () => {
     expect(onUpdateCollaboratorRole).not.toHaveBeenCalled();
   });
 
-  it("コラボレーターの一覧を、見出し「コラボレータ一覧」とともに、常に表示する", () => {
+  it("[CL-09] 一覧を、見出し「コラボレータ一覧」とともに、常に表示する", () => {
     renderPanel({ collaborators: [makeItem({ name: "Shown User" })] });
 
     expect(screen.getByText("コラボレータ一覧")).toBeInTheDocument();
     expect(screen.getByText("Shown User")).toBeInTheDocument();
   });
 
-  it("見出しは、開閉ボタンではない（アイコンもない）", () => {
+  it("[CL-09] 見出しは、開閉ボタンではない（アイコンもない）", () => {
     renderPanel();
 
     expect(screen.queryByRole("button", { name: "コラボレータ一覧" })).not.toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("CollaborationPanel", () => {
     expect(screen.queryByTestId("chevron-down")).not.toBeInTheDocument();
   });
 
-  it("一覧専用の更新ボタンはない", () => {
+  it("[CL-08] 一覧専用の更新ボタンはない", () => {
     renderPanel();
 
     expect(screen.queryByLabelText("コラボレーター一覧を更新")).not.toBeInTheDocument();
