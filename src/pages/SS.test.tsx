@@ -212,7 +212,7 @@ describe("画面に入る（入口の判定）", () => {
 
 
 
-  it("許可されていない folderId は ShareArea へリダイレクトする", () => {
+  it("[EN-01] 許可されていない folderId は ShareArea へリダイレクトする", () => {
     (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
     setup(
       <MemoryRouter initialEntries={["/job/ShareArea/invalid-id"]}>
@@ -225,21 +225,21 @@ describe("画面に入る（入口の判定）", () => {
     expect(screen.getByText("ShareArea")).toBeInTheDocument();
   });
 
-  it("無効な folderId のとき、Navigate で ShareArea の URL に切り替える", () => {
+  it("[EN-01] 無効な folderId のとき、Navigate で ShareArea の URL に切り替える", () => {
     (globalThis as any).mockParams = { rootFolderId: "invalid-id" };
     makeStore();
     // Navigate mock が mockLocation を ShareArea に更新する
     expect((globalThis as any).mockLocation.pathname).toContain("ShareArea");
   });
 
-  it("有効な領域のフォルダ ID なら、コラボレーションパネルを表示する", async () => {
+  it("[EN-01] 有効な領域のフォルダ ID なら、コラボレーションパネルを表示する", async () => {
     makeStore();
     await waitFor(() => {
       expect(screen.getByTestId("collaboration-panel")).toBeInTheDocument();
     });
   });
 
-  it("確認中は、SSContent を作らない（BoxManager・コラボレーションパネルも出ない）", () => {
+  it("[EN-02] 確認中は、SSContent を作らない（BoxManager・コラボレーションパネルも出ない）", () => {
     mockGate("checking");
     makeStore();
     expect(screen.queryByTestId("collaboration-panel")).not.toBeInTheDocument();
@@ -247,7 +247,7 @@ describe("画面に入る（入口の判定）", () => {
     expect(useFolderNavigation).not.toHaveBeenCalled();
   });
 
-  it("管理者でないときは、SSContent を作らず、ShareArea へ戻し、復元用の保存状態を破棄して通知する", async () => {
+  it("[EN-04] 管理者でないときは、SSContent を作らず、ShareArea へ戻し、復元用の保存状態を破棄して通知する", async () => {
     mockGate("denied");
     const { store } = makeStore({
       currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
@@ -323,7 +323,7 @@ describe("画面に入る（入口の判定）", () => {
 // ===== 7.2 復元 =====
 
 describe("復元（前回の場所から再開）", () => {
-  it("復元中は、パスバーとコラボレーションパネルを出さない（スケルトンにする）", async () => {
+  it("[RS-04] 復元中は、パスバーとコラボレーションパネルを出さない（スケルトンにする）", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({ isRestoring: true }),
     );
@@ -338,7 +338,7 @@ describe("復元（前回の場所から再開）", () => {
     expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });
 
-  it("復元が終わったら、パスバーとコラボレーションパネルを表示する", async () => {
+  it("[RS-04] 復元が終わったら、パスバーとコラボレーションパネルを表示する", async () => {
     makeStore();
     await waitFor(() => {
       expect(screen.getByTestId("path-bar")).toBeInTheDocument();
@@ -346,7 +346,7 @@ describe("復元（前回の場所から再開）", () => {
     });
   });
 
-  it("保存された履歴の先頭が、領域のルートでないとき、画面を表示する", async () => {
+  it("[IN-01] 保存された履歴の先頭が、領域のルートでないとき、ルートを先頭に並べ替えて、画面を表示する", async () => {
     makeStore({
       currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
       folderHistory: ["other-folder", VALID_ROOT_FOLDER_ID],
@@ -361,7 +361,7 @@ describe("復元（前回の場所から再開）", () => {
     expect(calls.at(-1)![0].savedHistory).toEqual([VALID_ROOT_FOLDER_ID, "other-folder"]);
   });
 
-  it("保存された履歴が空のとき、画面を表示する", async () => {
+  it("[IN-01] 保存された履歴が空のとき、ルートだけの履歴にして、画面を表示する", async () => {
     makeStore({
       currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
       folderHistory: [],
@@ -375,7 +375,7 @@ describe("復元（前回の場所から再開）", () => {
     expect(calls.at(-1)![0].savedHistory).toEqual([VALID_ROOT_FOLDER_ID]);
   });
 
-  it("前回のフォルダが領域のルートと違うとき、そのフォルダを復元先にする", async () => {
+  it("[RS-01] 前回のフォルダが領域のルートと違うとき、そのフォルダを復元先にする", async () => {
     const savedFolder = {
       id: "child-saved",
       name: "saved-child",
@@ -391,6 +391,36 @@ describe("復元（前回の場所から再開）", () => {
     // 同じ領域に戻ったので、前回のフォルダから、再開する
     const calls = (useFolderNavigation as any).mock.calls as Array<[{ restoreTargetId?: string }]>;
     expect(calls.some(([arg]) => arg.restoreTargetId === "child-saved")).toBe(true);
+  });
+
+  it("[IN-02] 保存された現在フォルダがあれば、それを初期の現在フォルダにする。無ければ、領域のルート（名前は空）にする", async () => {
+    makeStore();
+    await waitFor(() => expect(useFolderNavigation).toHaveBeenCalled());
+    const first = (useFolderNavigation as any).mock.calls[0][0];
+    expect(first.initialFolder).toEqual({
+      id: VALID_ROOT_FOLDER_ID,
+      name: "",
+      pathCollection: { entries: [] },
+    });
+
+    jest.clearAllMocks();
+    const saved = { id: "child-saved", name: "saved-child", pathCollection: { entries: [] } };
+    makeStore({
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      currentFolder: saved,
+    } as any);
+    await waitFor(() => expect(useFolderNavigation).toHaveBeenCalled());
+    expect((useFolderNavigation as any).mock.calls.at(-1)[0].initialFolder).toEqual(saved);
+  });
+
+  it("[IN-03] 保存された履歴の位置を、初期の位置にする。保存が無ければ 0", async () => {
+    makeStore({
+      currentCenter: { rootFolderId: VALID_ROOT_FOLDER_ID, rootFolderName: "qms", label: "QMS事務局" },
+      folderHistory: [VALID_ROOT_FOLDER_ID, "child"],
+      historyIndex: 1,
+    } as any);
+    await waitFor(() => expect(useFolderNavigation).toHaveBeenCalled());
+    expect((useFolderNavigation as any).mock.calls.at(-1)[0].savedIndex).toBe(1);
   });
 
   it("[H-08] 別の領域の復元用の状態が、残っていても、この領域には、ルートから入る（前の領域の記憶を使わない）", async () => {
@@ -417,7 +447,7 @@ describe("復元（前回の場所から再開）", () => {
 // ===== 7.3 フォルダの移動 =====
 
 describe("フォルダの移動と、右カラムのフォルダ名", () => {
-  it("現在フォルダの ID が '0'（名前が空）のとき、右カラムのフォルダ名は「対象フォルダ」と表示する", async () => {
+  it("[FM-02] 現在フォルダの ID が '0'（名前が空）のとき、右カラムのフォルダ名は「対象フォルダ」と表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
         currentFolder: {
@@ -433,7 +463,7 @@ describe("フォルダの移動と、右カラムのフォルダ名", () => {
     });
   });
 
-  it("パスの経路情報があるとき、右カラムに現在フォルダの名前を表示する", async () => {
+  it("[FM-01] パスの経路情報があるとき、右カラムに現在フォルダの名前を表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
         currentFolder: {
@@ -454,7 +484,7 @@ describe("フォルダの移動と、右カラムのフォルダ名", () => {
     });
   });
 
-  it("パスの経路情報が無いときも、右カラムに現在フォルダの名前を表示する", async () => {
+  it("[FM-01] パスの経路情報が無いときも、右カラムに現在フォルダの名前を表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
         currentFolder: {
@@ -1495,14 +1525,14 @@ describe("パスバー", () => {
 // ===== 7.10 Box のアクセストークン・8 表示状態 =====
 
 describe("Box の表示とスケルトン", () => {
-  it("アクセストークンが無いとき、「Box に接続中...」を表示する", async () => {
+  it("[ST-01] アクセストークンが無いとき、「Box に接続中...」を表示する", async () => {
     makeStore();
     await waitFor(() => {
       expect(screen.getByText("Box に接続中...")).toBeInTheDocument();
     });
   });
 
-  it("開発用トークン（localStorage の box_dev_token）があれば、それを使って Box を表示する", async () => {
+  it("[ST-02] 開発用トークン（localStorage の box_dev_token）があれば、それを使って Box を表示する", async () => {
     const mockShow = jest.fn();
     (window as any).Box = {
       ContentExplorer: class {
@@ -1527,7 +1557,7 @@ describe("Box の表示とスケルトン", () => {
     delete (window as any).Box;
   });
 
-  it("アクセストークンがあるとき、Box の表示領域を出す", async () => {
+  it("[ST-02] アクセストークンがあるとき、Box の表示領域を出す", async () => {
     makeStore(undefined, {
       isLogin: true,
       box: {
@@ -1541,17 +1571,17 @@ describe("Box の表示とスケルトン", () => {
     });
   });
 
-  it("パスバーのスケルトンを表示できる", () => {
+  it("[RS-04] パスバーのスケルトンを表示できる", () => {
     const { container } = setup(<PathBarSkeleton />);
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });
 
-  it("復元中のエクスプローラのスケルトンを表示できる", () => {
+  it("[RS-04] 復元中のエクスプローラのスケルトンを表示できる", () => {
     const { container } = setup(<ExplorerRestoreSkeleton />);
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });
 
-  it("コラボレーションパネルのスケルトンを表示できる", () => {
+  it("[CL-05] コラボレーションパネルのスケルトンを表示できる", () => {
     const { container } = setup(<CollaborationPanelSkeleton />);
     expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });

@@ -28,14 +28,14 @@ const renderPathBar = (
 ) => setup(<PathBar {...baseProps} {...overrides} />);
 
 describe("PathBar", () => {
-  it("relativePath が空のときルートパスのみを表示する", () => {
+  it("[PB-01] 経路が空のとき、ルートのパス（\\share\\）だけを表示する", () => {
     renderPathBar({ relativePath: "" });
     const pathEl = screen.getByTitle(DISPLAY_PATH_ROOT);
     expect(pathEl).toBeInTheDocument();
     expect(pathEl.textContent).toBe(DISPLAY_PATH_ROOT);
   });
 
-  it("セグメントが1つだけのときは分割表示せず displayPath をそのまま出す", () => {
+  it("[PB-01] 階層が 1 つだけのときは、分割せず、パス全体をそのまま表示する", () => {
     renderPathBar({ relativePath: "foo" });
     const displayPath = `${DISPLAY_PATH_ROOT}foo`;
     const pathEl = screen.getByTitle(displayPath);
@@ -43,7 +43,7 @@ describe("PathBar", () => {
     expect(pathEl.textContent).toBe(displayPath);
   });
 
-  it("セグメントが2つのときは分割表示するが中間パスは出さない", () => {
+  it("[PB-02] 階層が 2 つのときは、先頭と末尾に分けて表示し、中間は出さない。マウスを置くと、フルパスを表示する", () => {
     renderPathBar({ relativePath: "a\\b" });
     const wrapper = screen.getByTitle(`${DISPLAY_PATH_ROOT}a\\b`);
     expect(wrapper).toBeInTheDocument();
@@ -52,7 +52,7 @@ describe("PathBar", () => {
     expect(wrapper.textContent).toContain("b");
   });
 
-  it("セグメントが3つ以上のときは中間パスも表示する", () => {
+  it("[PB-02] 階層が 3 つ以上のときは、中間も表示する。マウスを置くと、フルパスを表示する", () => {
     renderPathBar({ relativePath: "a\\b\\c" });
     const wrapper = screen.getByTitle(`${DISPLAY_PATH_ROOT}a\\b\\c`);
     expect(wrapper).toBeInTheDocument();
@@ -61,13 +61,13 @@ describe("PathBar", () => {
     expect(wrapper.textContent).toContain("c");
   });
 
-  it("canGoBack=false / canGoForward=false で戻る・進むボタンが disabled になる", () => {
+  it("[PB-03] 戻れない・進めないときは、戻る・進むのボタンを無効にする", () => {
     renderPathBar({ canGoBack: false, canGoForward: false });
     expect(screen.getByLabelText("戻る")).toBeDisabled();
     expect(screen.getByLabelText("進む")).toBeDisabled();
   });
 
-  it("各アクションボタンのクリックでハンドラが呼ばれる", async () => {
+  it("[PB-03][PB-04][PB-05][PB-06] 戻る・進む・パスをコピー・Box で開く・Box Drive で開く、を押すと、それぞれの操作を実行する", async () => {
     const onGoBack = jest.fn();
     const onGoForward = jest.fn();
     const onCopyPath = jest.fn();
@@ -95,12 +95,12 @@ describe("PathBar", () => {
     expect(onOpenExplorer).toHaveBeenCalledTimes(1);
   });
 
-  it("className を受け取ってルート要素に適用する", () => {
+  it("[PB-08] 呼び出し側が指定したスタイル（className）を、最も外側の要素に適用する", () => {
     const { container } = renderPathBar({ className: "custom-class" });
     expect(container.querySelector(".custom-class")).toBeInTheDocument();
   });
 
-  it("ボタンは、左に「戻る」「進む」、右に「パスをコピー」「Boxで開く」「Box Driveで開く」の順に並ぶ", () => {
+  it("[PB-07] ボタンは、左に「戻る」「進む」、右に「パスをコピー」「Boxで開く」「Box Driveで開く」の順に並ぶ", () => {
     renderPathBar();
 
     const labels = screen
