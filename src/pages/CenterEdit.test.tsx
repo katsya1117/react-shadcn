@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { useNavigate, useParams } from "react-router";
 import type { CenterInfo } from "@/api";
 import { toast } from "@/components/ui/sonner";
 import { UrlPath } from "@/constants/UrlPath";
@@ -10,8 +11,14 @@ import {
 } from "@/redux/slices/centerSlice";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
-import { mockNavigate, mockParams } from "@mocks/react-router";
 import { CenterEdit } from "./CenterEdit";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 
 jest.mock("@/pages/CenterTabsShell", () => ({
@@ -82,11 +89,11 @@ const renderEdit = (target: CenterInfo | undefined = tokyo) =>
 describe("CenterEdit", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockParams({ center_cd: "c001" });
+    jest.mocked(useParams).mockReturnValue({ center_cd: "c001" });
   });
 
   afterEach(() => {
-    mockParams({});
+    jest.mocked(useParams).mockReturnValue({});
   });
 
   it("初期表示で getCenterInfo を dispatch する", () => {
@@ -110,7 +117,7 @@ describe("CenterEdit", () => {
   });
 
   it("別センターの取得結果が残っていても表示しない（取得失敗時はデフォルト表示）", () => {
-    mockParams({ center_cd: "x999" });
+    jest.mocked(useParams).mockReturnValue({ center_cd: "x999" });
     renderEdit();
 
     expect(screen.getByText("センター編集")).toBeInTheDocument();
@@ -119,7 +126,7 @@ describe("CenterEdit", () => {
   });
 
   it("center_cd が無いときは '-' を表示する", () => {
-    mockParams({});
+    jest.mocked(useParams).mockReturnValue({});
     renderEdit(undefined);
 
     expect(screen.getByText("センターコード: -")).toBeInTheDocument();
@@ -130,14 +137,14 @@ describe("CenterEdit", () => {
     const { user } = renderEdit();
 
     await user.click(screen.getByText("戻る"));
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    expect(navigate).toHaveBeenCalledWith(-1);
   });
 
   it("センター一覧へ戻るボタンで CenterManage へナビゲートする", async () => {
     const { user } = renderEdit();
 
     await user.click(screen.getByText("センター一覧へ戻る"));
-    expect(mockNavigate).toHaveBeenCalledWith(UrlPath.CenterManage);
+    expect(navigate).toHaveBeenCalledWith(UrlPath.CenterManage);
   });
 
   it("センター名が空のときは保存せず toast.error を出す", async () => {
@@ -198,7 +205,7 @@ describe("CenterEdit", () => {
 
     await waitFor(() => {
       expect(removeCenter).toHaveBeenCalledWith("c001");
-      expect(mockNavigate).toHaveBeenCalledWith(UrlPath.CenterManage, {
+      expect(navigate).toHaveBeenCalledWith(UrlPath.CenterManage, {
         replace: true,
         state: { deletedCenterCd: "c001" },
       });
@@ -216,7 +223,7 @@ describe("CenterEdit", () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("削除に失敗しました");
     });
-    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   // ---- メンバー管理（API 未接続のローカル state）---- //

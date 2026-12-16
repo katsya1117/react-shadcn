@@ -1,11 +1,18 @@
 import { jest } from "@jest/globals";
+import { useNavigate } from "react-router";
 import { toast } from "@/components/ui/sonner";
 import { UrlPath } from "@/constants/UrlPath";
 import { centerSliceReducer, createCenter } from "@/redux/slices/centerSlice";
 import { screen, waitFor } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
-import { mockNavigate } from "@mocks/react-router";
 import { CenterCreate } from "./CenterCreate";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 
 jest.mock("@/pages/CenterTabsShell", () => ({
@@ -89,7 +96,7 @@ describe("CenterCreate", () => {
         folder_name: "/fukuoka",
       });
       expect(toast.success).toHaveBeenCalled();
-      expect(mockNavigate).toHaveBeenCalledWith(
+      expect(navigate).toHaveBeenCalledWith(
         UrlPath.CenterEdit.replace(":center_cd", "c010"),
       );
     });
@@ -105,6 +112,6 @@ describe("CenterCreate", () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith("同名のセンターが既に存在します。");
     });
-    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

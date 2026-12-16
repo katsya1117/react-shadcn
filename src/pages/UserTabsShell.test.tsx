@@ -2,9 +2,15 @@ import { jest } from "@jest/globals";
 import { UrlPath } from "@/constants/UrlPath";
 import { screen } from "@testing-library/react";
 import { setup } from "@test-utils";
-import { mockNavigate } from "@mocks/react-router";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { UserTabsShell } from "./UserTabsShell";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
@@ -28,7 +34,7 @@ describe("UserTabsShell", () => {
 
     await user.click(screen.getByText("編集"));
 
-    expect(mockNavigate).toHaveBeenCalledWith(UrlPath.UserManage);
+    expect(navigate).toHaveBeenCalledWith(UrlPath.UserManage);
     expect(onTabChangeMock).toHaveBeenCalledWith("setting");
   });
 
@@ -42,6 +48,6 @@ describe("UserTabsShell", () => {
     );
 
     await user.click(screen.getByText("登録（AD連携）"));
-    expect(mockNavigate).toHaveBeenCalledWith(UrlPath.UserCreate);
+    expect(navigate).toHaveBeenCalledWith(UrlPath.UserCreate);
   });
 });

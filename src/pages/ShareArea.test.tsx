@@ -1,12 +1,19 @@
 import { jest } from "@jest/globals";
+import { useNavigate } from "react-router";
 import { screen, waitFor, within } from "@testing-library/react";
 import { setupWithStore } from "@test-utils";
-import { mockNavigate } from "@mocks/react-router";
 import { ShareArea } from "./ShareArea";
 import { MOCK_MY_CENTER_AREAS, SHARE_AREAS } from "@/config/shareAreaConfig";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { sharedAreaSliceReducer } from "@/redux/slices/sharedAreaSlice";
 import { ssSliceReducer } from "@/redux/slices/ssSlice";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 // Layout / tooltip は共有モックを使う（react-router は jest.config の mapper で固定）。
 // tooltip のモックは中身（TooltipContent）を描画しないため、ツールチップの文言は検証できない。
@@ -42,10 +49,6 @@ const renderShareArea = (
     },
   });
 
-
-beforeEach(() => {
-  mockNavigate.mockClear();
-});
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -116,7 +119,7 @@ describe("ShareArea: My Center（所属・ゲスト）", () => {
     const { user } = renderShareArea();
     const buttons = within(myCenter()).getAllByLabelText("コラボレーション設定");
     await user.click(buttons[0]);
-    expect(mockNavigate).toHaveBeenCalledWith(
+    expect(navigate).toHaveBeenCalledWith(
       `/job/ShareArea/${SHARE_AREAS[0].boxFolderId}`,
     );
   });
@@ -138,7 +141,7 @@ describe("ShareArea: My Center（所属・ゲスト）", () => {
     expect(ss.currentFolder).toBeUndefined();
     expect(ss.folderHistory).toEqual([]);
     expect(ss.historyIndex).toBe(0);
-    expect(mockNavigate).toHaveBeenCalledWith(`/job/ShareArea/${area.boxFolderId}`);
+    expect(navigate).toHaveBeenCalledWith(`/job/ShareArea/${area.boxFolderId}`);
   });
 
   it("Box ブラウザボタンで app.box.com を開く", async () => {

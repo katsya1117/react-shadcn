@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { useLocation, useNavigate } from "react-router";
 import type { CenterListItem } from "@/api";
 import {
   centerSliceReducer,
@@ -7,8 +8,23 @@ import {
 import { toast } from "@/components/ui/sonner";
 import { screen, waitFor } from "@testing-library/react";
 import { createMockPagination, setupWithStore as baseSetupWithStore } from "@test-utils";
-import { mockNavigate } from "@mocks/react-router";
 import { CenterManage } from "./CenterManage";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 // このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は { initialEntries: ["/manage/Center"] }）
 const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
@@ -200,7 +216,7 @@ describe("CenterManage", () => {
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("センターc001を削除しました");
     });
-    expect(mockNavigate).toHaveBeenCalledWith(".", {
+    expect(navigate).toHaveBeenCalledWith(".", {
       replace: true,
       state: null,
     });

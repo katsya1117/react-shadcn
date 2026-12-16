@@ -2,12 +2,21 @@ import { jest } from "@jest/globals";
 import type { ReactNode } from "react";
 import { screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { configureStore } from "@reduxjs/toolkit";
 
 import { SideMenu } from "./SideMenu";
 import { setup } from "@test-utils";
 import { uiActions, uiSliceReducer } from "@/redux/slices/uiSlice";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
 
 // lucide-react は moduleNameMapper の共有モックを使う（このテストはアイコンの testid を参照しない）
 

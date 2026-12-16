@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals";
 import React from "react";
 import { act, screen, waitFor } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { Route, Routes, useNavigate, useParams } from "react-router";
 
 // 非同期テストの読み方は test/README.md「7. 非同期テスト」を参照。
 // 要点だけ: ① 準備（API/thunk を Promise で偽装）→ ② 操作（await user.click）→ ③ 待つ（await waitFor）。
@@ -119,7 +119,6 @@ import { useFolderNavigation } from "@/hooks/useFolderNavigation";
 import { useAreaAdminGate } from "@/hooks/useAreaAdminGate";
 import { UrlPath } from "@/constants/UrlPath";
 import { setup, setupWithStore } from "@test-utils";
-import { mockNavigate, mockParams } from "@mocks/react-router";
 import {
   SS,
   PathBarSkeleton,
@@ -132,6 +131,13 @@ import { autoCompleteSliceReducer } from "@/redux/slices/autoCompleteSlice";
 import { BoxApi } from "@/api";
 import { toast } from "@/components/ui/sonner";
 import type { FolderInfo } from "@/types/ss";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 const VALID_ROOT_FOLDER_ID = "370613768434"; // QMS
 
@@ -221,6 +227,13 @@ describe("画面に入る（入口の判定）", () => {
   });
 
   // folderId は、本物の useParams が URL から取る。リダイレクトされたら、ShareArea の目印の画面が出る
+  beforeEach(() => {
+    jest
+      .mocked(useParams)
+      .mockImplementation(
+        jest.requireActual<typeof import("react-router")>("react-router").useParams,
+      );
+  });
   const entryUi = (
     <Routes>
       <Route path={UrlPath.ShareArea} element={<div>ShareArea</div>} />
@@ -340,7 +353,7 @@ describe("画面に入る（入口の判定）", () => {
 
 describe("復元（前回の場所から再開）", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[RS-04] 復元中は、パスバーとコラボレーションパネルを出さない（スケルトンにする）", async () => {
@@ -480,7 +493,7 @@ describe("復元（前回の場所から再開）", () => {
 
 describe("フォルダの移動と、右カラムのフォルダ名", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[FM-02] 現在フォルダの ID が '0'（名前が空）のとき、右カラムのフォルダ名は「対象フォルダ」と表示する", async () => {
@@ -541,7 +554,7 @@ describe("フォルダの移動と、右カラムのフォルダ名", () => {
 
 describe("コラボレーター一覧の表示", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[CL-12] 現在のフォルダに直接設定された行は、「継承」と表示しない", async () => {
@@ -834,7 +847,7 @@ describe("コラボレーター一覧の表示", () => {
 
 describe("コラボレーター一覧の取得タイミング", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   const fetchSpy = () => BoxApi.prototype.getFolderCollaborations as unknown as jest.Mock;
@@ -998,7 +1011,7 @@ describe("コラボレーター一覧の取得タイミング", () => {
 
 describe("コラボレーター一覧の状態の判定", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   const panel = () => screen.getByTestId("collaboration-panel");
@@ -1075,7 +1088,7 @@ describe("コラボレーター一覧の状態の判定", () => {
 
 describe("「ShareArea に戻る」", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[SB-01] 押すと、領域の現在フォルダと履歴を破棄し、ShareArea 画面へ移動する", async () => {
@@ -1097,7 +1110,7 @@ describe("「ShareArea に戻る」", () => {
     expect(ss.currentFolder).toBeUndefined();
     expect(ss.folderHistory).toEqual([]);
     expect(ss.historyIndex).toBe(0);
-    expect(mockNavigate).toHaveBeenCalledWith(UrlPath.ShareArea);
+    expect(navigate).toHaveBeenCalledWith(UrlPath.ShareArea);
   });
 
   it("[SB-02] 押した後は、一覧があっても取得中として渡し、空やエラーを見せない", async () => {
@@ -1143,7 +1156,7 @@ describe("「ShareArea に戻る」", () => {
 
 describe("コラボレーターの追加", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[AD-01] 追加する相手を選んでいないとき、追加ボタンを押しても何も起きない", async () => {
@@ -1337,7 +1350,7 @@ describe("コラボレーターの追加", () => {
 
 describe("コラボレーターのロール変更", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[RL-03] ロール変更に成功したら、成功を通知する", async () => {
@@ -1399,7 +1412,7 @@ describe("コラボレーターのロール変更", () => {
 
 describe("コラボレーターの削除", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[RM-03] 削除に成功したら、成功を通知する", async () => {
@@ -1443,7 +1456,7 @@ describe("コラボレーターの削除", () => {
 
 describe("パスバー", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[PB-04] コピーに成功したら、クリップボードに書き込み、成功を通知する", async () => {
@@ -1594,7 +1607,7 @@ describe("パスバー", () => {
 
 describe("Box の表示とスケルトン", () => {
   beforeEach(() => {
-    mockParams({ rootFolderId: VALID_ROOT_FOLDER_ID });
+    jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
   it("[ST-01] アクセストークンが無いとき、「Box に接続中...」を表示する", async () => {

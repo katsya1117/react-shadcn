@@ -1,8 +1,19 @@
+import { jest } from "@jest/globals";
+import { useLocation } from "react-router";
 import { screen } from "@testing-library/react";
 import { setupWithStore as baseSetupWithStore } from "@test-utils";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { uiSliceReducer, uiActions } from "@/redux/slices/uiSlice";
 import { Layout } from "./Layout";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
 
 // このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は { initialEntries: ["/manage/User"] }）
 const setupWithStore: typeof baseSetupWithStore = (ui, options) =>

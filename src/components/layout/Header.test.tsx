@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals";
 import type { ReactNode } from "react";
 import { screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { Header } from "./Header";
@@ -9,6 +9,15 @@ import { setup } from "@test-utils";
 import { userSliceReducer } from "@/redux/slices/userSlice";
 import { UrlPath } from "@/constants/UrlPath";
 import type { UserInfo } from "@/api";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
 
 // 非同期は await user.click（操作の反映待ち）のみ。考え方は test/README.md「7. 非同期テスト」を参照。
 

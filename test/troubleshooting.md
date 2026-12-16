@@ -121,8 +121,8 @@ screen.debug();
 ### 2.3 別の画面が出ているとき
 
 - URL に応じて出る画面が変わるコンポーネントは、**開いている URL**を確かめます。
-- `mockParams` を使っているなら、渡した値を見ます。`url` と `mockParams` を両方渡すと、`mockParams` が勝ちます。
-- 本物の `Navigate` は、`mockNavigate` を呼びません。リダイレクトは、飛び先の画面が出たかで確かめます。
+- `jest.mocked(useParams).mockReturnValue(...)` を使っているなら、渡した値を見ます。`url` と両方渡すと、`mockReturnValue` が勝ちます。
+- 本物の `Navigate` は、`useNavigate` が返す関数を呼びません。リダイレクトは、飛び先の画面が出たかで確かめます。
 
 ### 2.4 `Found multiple elements`
 
@@ -248,7 +248,7 @@ afterEach(() => {
 });
 ```
 
-偽物を**違う値に設定し直した**なら、`mockReset` か `mockImplementation` で戻します。`mockParams` と `mockNavigate` は、各テストの前に、自動で戻ります。
+偽物を**違う値に設定し直した**なら、`mockReset` か `mockImplementation` で戻します。`react-router` の 5 つのフック(`useNavigate`、`useParams` など)は、各テストの前に、自動で戻ります。
 
 ### 5.2 見つけ方(二分探索)
 

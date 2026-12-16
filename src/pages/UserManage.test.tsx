@@ -7,8 +7,17 @@ import { configureStore } from "@reduxjs/toolkit";
 import { screen, waitFor } from "@testing-library/react";
 import { createMockPagination, setup, setupWithStore as baseSetupWithStore } from "@test-utils";
 import { Provider } from "react-redux";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import UserManage from "./UserManage";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
 
 // このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は true）
 const setupWithStore: typeof baseSetupWithStore = (ui, options) =>

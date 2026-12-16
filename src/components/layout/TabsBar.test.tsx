@@ -2,13 +2,22 @@ import { jest } from "@jest/globals";
 import type { ReactNode } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { configureStore } from "@reduxjs/toolkit";
 
 import { TabsBar } from "./TabsBar";
 import { setup } from "@test-utils";
 import { uiActions, uiSliceReducer } from "@/redux/slices/uiSlice";
 import { UrlPath } from "@/constants/UrlPath";
+
+// URL（initialEntries）を見るテストなので、useLocation は本物にする
+beforeEach(() => {
+  jest
+    .mocked(useLocation)
+    .mockImplementation(
+      jest.requireActual<typeof import("react-router")>("react-router").useLocation,
+    );
+});
 
 // TabsBar.css.ts / lucide-react は jest.config の mapper で固定。tabs / dropdown-menu は共有モックを使う。
 jest.mock("@/components/ui/tabs");

@@ -329,21 +329,34 @@ jest.mock("@/components/common/Information/Information", () => ({
 
 | 対象 | テストでの扱い |
 |---|---|
-| `react-router` | `useNavigate` と `useParams` だけ偽物（直下の `__mocks__/react-router.tsx`）。あとは本物。`mockNavigate`、`mockParams` で操作する |
+| `react-router` | `useNavigate`、`useParams`、`useLocation`、`useOutletContext`、`useSearchParams` が `jest.fn`（直下の `__mocks__/react-router.tsx`）。`jest.mocked(…)` で値を決める。あとは本物 |
 | `lucide-react` | アイコンは `data-testid="chevron-up"` のような要素になる。**一覧に無いアイコンは `undefined`**（8.2） |
 | CSS、画像 | 空 |
 
 **`react-router` の偽物と、本物にする方法**
 
-直下の [`__mocks__/react-router.tsx`](../__mocks__/react-router.tsx) が、**全テストで自動的に効きます**。偽物にしているのは、**2 つだけ**です。`MemoryRouter`、`NavLink`、`Navigate`、`useLocation` などは、本物です。
+直下の [`__mocks__/react-router.tsx`](../__mocks__/react-router.tsx) が、**全テストで自動的に効きます**。`jest.fn` にしているのは、**5 つのフック**です。何も決めなければ、`useNavigate` は何もしない関数、`useParams` は `undefined`、`useLocation` は `pathname: "/"` の場所、`useOutletContext` は `{}`、`useSearchParams` は本物と同じ動きです。`MemoryRouter`、`NavLink`、`Navigate` などは、本物です。
 
-| 偽物 | 動き | テストからの操作 |
+| フック | 何も決めなかったとき | テストからの操作 |
 |---|---|---|
-| `useNavigate()` | `mockNavigate`（`jest.fn()`）を返す | `expect(mockNavigate).toHaveBeenCalledWith("/a")` |
-| `useParams()` | **`mockParams` を呼んだテストだけ**、その値を返す。呼ばなければ本物（`Routes` の `path` から取れる） | `mockParams({ id: "1" })` |
+| `useNavigate()` | 何もしない関数を返す | `jest.mocked(useNavigate).mockReturnValue(navigate as never)`（`navigate` は、自分で作った `jest.fn()`） |
+| `useParams()` | `undefined`（何も返さない） | `jest.mocked(useParams).mockReturnValue({ id: "1" })`。URL から取りたいテストは、`mockImplementation(jest.requireActual("react-router").useParams)` で本物に戻す（実例: `SS.test.tsx` の「画面に入る」） |
+| `useLocation()` | ルート（`pathname: "/"`） | `jest.mocked(useLocation).mockReturnValue({ pathname: "/x", search: "", hash: "", state: null, key: "k" })`。`initialEntries` の URL を見たいテストは、`mockImplementation(jest.requireActual("react-router").useLocation)` で本物に戻す（実例: `Header.test.tsx`、`TabsBar.test.tsx`） |
+| `useOutletContext()` | `{}` | `jest.mocked(useOutletContext).mockReturnValue({ k: 1 })` |
+| `useSearchParams()` | 本物 | `jest.mocked(useSearchParams).mockReturnValue([new URLSearchParams("a=1"), jest.fn()])` |
+
+`react-router` から、ふつうに `import` します。`jest.mocked` で包むと、渡す値に型が付きます。
 
 ```ts
-import { mockNavigate, mockParams } from "@mocks/react-router";
+import { jest } from "@jest/globals";
+import { useNavigate, useParams } from "react-router";
+
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
+// ... expect(navigate).toHaveBeenCalledWith("/a")
 ```
 
 値は、各テストの前に、自動で初期値に戻ります（`test/jest.setup.ts`）。
@@ -365,7 +378,7 @@ setupWithStore(<CenterManage />, {
 
 **遷移を確かめる**
 
-- `useNavigate` で遷移する → `mockNavigate` の呼び出しを確かめる。
+- `useNavigate` で遷移する → 自分で用意した `navigate`（上の例）の呼び出しを確かめる。
 - `Navigate`（リダイレクト）で遷移する → 本物の `Routes` で包み、**遷移先の目印の画面が出る**ことを確かめる（実例: `SS.test.tsx`）。
 - `NavLink` の選択中の表示 → 本物なので、`aria-current="page"` で確かめる（実例: `SideMenu.routing.test.tsx`）。
 

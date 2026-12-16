@@ -107,7 +107,7 @@ The SS page (`src/pages/SS.tsx`) manages Box folder collaboration. Key points:
 ### Testing
 
 Jest uses `ts-jest` (CommonJS). Guide for writing tests: `test/README.md`. Key mocks:
-- `react-router` — auto-mocked in every test by the root `__mocks__/react-router.tsx`, but only `useNavigate` and `useParams` are faked; everything else (`MemoryRouter`, `NavLink`, `Navigate`, `useLocation`, …) is real. Import `mockNavigate`, `mockParams` from `@mocks/react-router`; values reset before each test. To test real routing behavior, put `jest.unmock("react-router")` at the top of the test file. Screens that use `NavLink` / `Navigate` / `useLocation` need a real `MemoryRouter`: `setupWithStore(ui, { reducers, router: { initialEntries: [...] } })`.
+- `react-router` — auto-mocked in every test by the root `__mocks__/react-router.tsx`, and `useNavigate` / `useParams` / `useLocation` / `useOutletContext` / `useSearchParams` are `jest.fn`s (defaults: no-op navigate, `undefined` params, `/` location, `{}` outlet context, real search params; to read params / location from the URL (`initialEntries`), restore the real one with `mockImplementation(jest.requireActual("react-router").useParams)` / `.useLocation`); everything else (`MemoryRouter`, `NavLink`, `Navigate`, …) is real. Import them from `react-router` as usual and override with `jest.mocked(useParams).mockReturnValue(...)`; they reset before each test. To test real routing behavior, put `jest.unmock("react-router")` at the top of the test file. Screens that use `NavLink` / `Navigate` / `useLocation` need a real `MemoryRouter`: `setupWithStore(ui, { reducers, router: { initialEntries: [...] } })`.
 - `@/components/ui/tabs`
 - `@/components/layout/Layout`
 - `@/components/common/AutoComplete/AutoCompleteMulti`

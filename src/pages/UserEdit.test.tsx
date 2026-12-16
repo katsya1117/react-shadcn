@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "@/components/ui/sonner";
 import { getPermissionList, permissionReducer } from "@/redux/slices/permissionSlice";
 import {
@@ -10,8 +11,14 @@ import {
 import { autoCompleteReducer } from "@/redux/slices/autoCompleteSlice";
 import { screen, waitFor, fireEvent } from "@testing-library/react";
 import { setupWithStore as baseSetupWithStore } from "@test-utils";
-import { mockNavigate, mockParams } from "@mocks/react-router";
 import { UserEdit } from "./UserEdit";
+
+// useNavigate が返す関数。呼ばれた引数を確かめる
+const navigate = jest.fn();
+beforeEach(() => {
+  navigate.mockClear();
+  jest.mocked(useNavigate).mockReturnValue(navigate as never);
+});
 
 // このファイルの画面は NavLink / useLocation を使うので、本物の MemoryRouter で包む（最初の URL は true）
 const setupWithStore: typeof baseSetupWithStore = (ui, options) =>
@@ -88,12 +95,12 @@ const makeStore = (overrides: {
 // ----- tests ----- //
 describe("UserEdit", () => {
   beforeEach(() => {
-    mockParams({ user_cd: "u123" });
+    jest.mocked(useParams).mockReturnValue({ user_cd: "u123" });
   });
 
   afterEach(() => {
     jest.clearAllMocks();
-    mockParams({});
+    jest.mocked(useParams).mockReturnValue({});
   });
 
   it("初期表示で getUserInfo と getPermissionList を dispatch する", async () => {
@@ -232,7 +239,7 @@ describe("UserEdit", () => {
     expect(toast.success).not.toHaveBeenCalledWith(
       expect.stringContaining("削除"),
     );
-    expect(mockNavigate).toHaveBeenCalledWith("/manage/User", {
+    expect(navigate).toHaveBeenCalledWith("/manage/User", {
       replace: true,
       state: { deletedUserCd: "u123" },
     });
@@ -729,7 +736,7 @@ describe("UserEdit", () => {
   });
 
   it("user_cd が undefined のとき useEffect の早期 return が呼ばれる（line 239）", async () => {
-    mockParams({});
+    jest.mocked(useParams).mockReturnValue({});
     const { dispatchSpy } = makeStore();
     await waitFor(() => {
       expect(dispatchSpy).not.toHaveBeenCalledWith(
