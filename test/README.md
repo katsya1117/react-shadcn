@@ -20,6 +20,8 @@ TypeScript と React が、ある程度読めることを前提にしていま�
 
 **初めての人は、1 → 2 → 3 → 6 → 7 の順で読んでください。** 4 と 5 は、7 章で必要になったときに戻れば足ります。
 
+**テストが落ちたとき**は、症状別の手順書 [troubleshooting.md](./troubleshooting.md) を見てください（このガイドの 8 章は、その要約です）。
+
 各章の最後の「**最低限これだけ**」について: テストは、足そうと思えばいくらでも足せて**キリがありません**。全部できなくてよいので、そこに書いたことは満たしてください。
 
 ---
@@ -955,6 +957,8 @@ it("解除ボタンを押せる", async () => {
 
 ### 8.2 症状から引く
 
+ここに無い症状や、原因の絞り込み方は、[troubleshooting.md](./troubleshooting.md) にあります。
+
 | 症状 | 原因と対処 |
 |---|---|
 | `Element type is invalid … undefined` | 部品が `undefined`。偽物に export が足りない（アイコン、`__mocks__`） |
@@ -966,7 +970,7 @@ it("解除ボタンを押せる", async () => {
 | `<div> cannot be a child of <select>` | 偽物が `<select>` の中に要素を出している。`() => null` にする |
 | `Maximum call stack size exceeded` | `__mocks__` が自分自身を読んでいる。`jest.requireActual` を使う |
 | `does not provide an export named 'XxxProps'` | 型を `import type` にする |
-| 単独では成功し、まとめると失敗する | 前のテストの記録や設定が残っている（4.2） |
+| 単独では成功し、まとめると失敗する | 前のテストの設定が残っている（4.7、troubleshooting 第 5 章） |
 | 無いことを確かめたいのに失敗する | `getBy` ではなく `queryBy` |
 
 テストは型を検査せずに実行されます（`diagnostics: false`）。型が合わないだけでは失敗しないので、テスト内に `as never` などがある箇所もあります。本番のコードでは使いません。
@@ -1276,8 +1280,8 @@ return () => { cancelled = true; };                 // 古い返事は捨てる
 - [ ] 項目の期待値は、仕様から決めた
 - [ ] いちばん大事な項目は、本体を壊して失敗することを確かめた（本体は元に戻した）
 - [ ] 1 つの `it` は 1 つのことを確かめ、名前で保証の内容が分かる
-- [ ] 偽物は、テストの先頭の `jest.mock` で分かる
-- [ ] 回数を確かめるモックは、前のテストの記録が混ざらない
+- [ ] 偽物は、テストの先頭の `jest.mock` で分かる（`react-router` は、直下の `__mocks__` が自動で効く）
+- [ ] 使うモックの返す値の既定は、ファイル直下の `beforeEach` で決めてある（記録と `spyOn` は、設定が自動で戻す。4.7）
 - [ ] 非同期は `await` で待っている
 - [ ] `yarn jest ファイル名` が成功し、`console.error` や警告が出ていない
 - [ ] `console.log`、`screen.debug()`、`it.only` を消した
