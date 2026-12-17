@@ -550,111 +550,6 @@ describe("コラボレーター一覧の表示", () => {
     jest.mocked(useParams).mockReturnValue({ rootFolderId: VALID_ROOT_FOLDER_ID });
   });
 
-  it("[CL-12] 現在のフォルダに直接設定された行は、「継承」と表示しない", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c1",
-            accessible_by: { id: "u1", name: "DirectUser", type: "user" as const },
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).toContain("DirectUser");
-      expect(collab.textContent).not.toContain("inherited");
-    });
-  });
-
-  it("[CL-12] 別のフォルダに設定された行は、「継承」と表示する", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c2",
-            accessible_by: { id: "g1", name: "InheritedGroup", type: "group" as const },
-            role: "editor" as const,
-            item: { id: "parent-folder", type: "folder" as const, name: "parent" },
-            can_view_path: false,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).toContain("InheritedGroup");
-      expect(collab.textContent).toContain("(inherited)");
-      // can_view_path が false の行は、管理対象ではない（編集も削除もできない）
-      expect(collab).toHaveAttribute("data-can-edit", "false");
-      expect(collab).toHaveAttribute("data-can-remove", "false");
-    });
-  });
-
-  it("[CL-12] 設定元の情報が無い行は、「継承」と表示しない（直接設定として扱う）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c3",
-            accessible_by: { id: "u2", name: "NoItemUser", type: "user" as const },
-            role: "viewer" as const,
-            can_view_path: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).toContain("NoItemUser");
-      expect(collab.textContent).not.toContain("inherited");
-    });
-  });
-
-  it("[CL-14] 経路の閲覧可否が canViewPath の表記でも、その値に従う（false なら、編集できない行として表示する）", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c4",
-            accessible_by: { id: "u3", name: "CamelUser", type: "user" as const },
-            role: "viewer" as const,
-            canViewPath: false, // 既定値（true）と区別するため、false にする
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("collaborator")).toHaveAttribute("data-can-edit", "false");
-    });
-  });
-
-  it("[CL-14] 経路の閲覧可否の情報が無い行は、編集できる行として表示する", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c5",
-            accessible_by: { id: "u4", name: "DefaultUser", type: "user" as const },
-            role: "viewer" as const,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      expect(screen.getByTestId("collaborator")).toHaveAttribute("data-can-edit", "true");
-    });
-  });
-
   it("[CL-13] 継承元が現在フォルダの親にあたる行は、「継承」と、継承元のパスを表示する", async () => {
     (useFolderNavigation as any).mockReturnValue(
       makeBoxExplorerMock({
@@ -691,27 +586,6 @@ describe("コラボレーター一覧の表示", () => {
       expect(spans[0].textContent).toContain("(inherited)");
       // 継承元のパスは、\share\ + 継承元までの経路（ルート「All Files」は含めない）
       expect(spans[0].textContent).toContain("[\\share\\parent]");
-    });
-  });
-
-  it("[CL-10] 相手の名前が無い行は、「名称未設定」と表示する", async () => {
-    jest
-      .spyOn(BoxApi.prototype, "getFolderCollaborations")
-      .mockResolvedValue({
-        data: [
-          {
-            id: "c-noname",
-            accessible_by: { id: "u1", type: "user" as const }, // no name field
-            role: "viewer" as const,
-            item: { id: VALID_ROOT_FOLDER_ID, type: "folder" as const, name: "qms" },
-            can_view_path: true,
-          } as any,
-        ],
-      });
-    const { user } = makeStore();
-    await waitFor(() => {
-      const collab = screen.getByTestId("collaborator");
-      expect(collab.textContent).toContain("名称未設定");
     });
   });
 

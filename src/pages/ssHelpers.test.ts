@@ -200,6 +200,15 @@ describe("toCollaborationListItem", () => {
     expect(result.collaborator.canEdit).toBe(false);
   });
 
+  test("[CL-14] 継承の行でも、can_view_path が false なら、編集も削除もできない（継承のままで、継承元のパスも付く）", () => {
+    const item = makeItem({ item: { id: "f0", type: "folder" }, can_view_path: false });
+    const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
+    expect(result.isInherited).toBe(true);
+    expect(result.sourcePath).toBe("\\share\\");
+    expect(result.collaborator.canEdit).toBe(false);
+    expect(result.canRemove).toBe(false);
+  });
+
   test("[CL-10] 相手の名前が無い行は、「名称未設定」と表示する", () => {
     const item = makeItem({ accessible_by: undefined });
     const result = toCollaborationListItem(item, currentFolderId, sourcePathByFolderId);
