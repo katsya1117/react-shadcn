@@ -16,7 +16,6 @@ import { CenterEdit } from "./CenterEdit";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -88,7 +87,6 @@ const renderEdit = (target: CenterInfo | undefined = tokyo) =>
 
 describe("CenterEdit", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
     jest.mocked(useParams).mockReturnValue({ center_cd: "c001" });
   });
 

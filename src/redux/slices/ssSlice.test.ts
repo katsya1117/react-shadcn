@@ -407,10 +407,6 @@ describe("変更は、保留した変更に記録し、表示のとき（selecto
   };
   const pendingOf = (store: TestStore) => store.getState().ss.pendingChanges;
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
   describe("追加", () => {
     it("本物の一覧は書き換えず、メモを記録し、表示に足される", async () => {
       jest

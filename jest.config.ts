@@ -2,6 +2,10 @@ import type { Config } from "jest";
 
 const config: Config = {
   testEnvironment: "jsdom",
+  // 各テストの前に、モックの「呼び出しの記録」を消し、spyOn を本物に戻す（返す値の既定は、テストの beforeEach で決める）。
+  // resetMocks は入れない（jest.fn(実装) や __mocks__ の既定の実装まで消えるため）
+  clearMocks: true,
+  restoreMocks: true,
   setupFilesAfterEnv: ["<rootDir>/test/jest.setup.ts"],
   transform: {
     "^.+\\.tsx?$": [

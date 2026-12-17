@@ -79,11 +79,6 @@ beforeEach(() => {
     .mockResolvedValue({ data: [] });
 });
 
-afterEach(() => {
-  jest.restoreAllMocks();
-  jest.clearAllMocks();
-});
-
 describe("useCollaboratorActions: 追加", () => {
   it("[AD-01] 相手が未選択なら、何もしない", async () => {
     const { result } = setupHook();

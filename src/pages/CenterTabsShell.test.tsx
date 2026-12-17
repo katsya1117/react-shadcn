@@ -8,7 +8,6 @@ import { CenterTabsShell } from "./CenterTabsShell";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -17,10 +16,6 @@ beforeEach(() => {
 // クリックで navigate は同期的に呼ばれるため waitFor 不要。考え方は test/README.md「7」を参照。
 
 describe("CenterTabsShell", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it("設定タブをクリックすると CenterManage へナビゲートする", async () => {
     const { user } = setup(
       <MemoryRouter>

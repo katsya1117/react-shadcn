@@ -10,7 +10,6 @@ import { CenterCreate } from "./CenterCreate";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -57,10 +56,6 @@ const renderCreate = () =>
   });
 
 describe("CenterCreate", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it("センター作成フォームが表示される", () => {
     renderCreate();
 

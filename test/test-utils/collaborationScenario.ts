@@ -78,7 +78,7 @@ export class FakeBox {
 
   // ----- 準備 -----
 
-  /** Box の API を、この偽物に差し替える。テストの終わりに、jest.restoreAllMocks() で戻す */
+  /** Box の API を、この偽物に差し替える。各テストの前に、jest.config.ts の restoreMocks が、本物に戻す */
   差し替える() {
     jest
       .spyOn(BoxApi.prototype, "getFolderCollaborations")

@@ -1,15 +1,15 @@
 /**
  * react-router の偽物。プロジェクト直下の __mocks__ は、jest.mock を書かなくても、全テストで自動的に効く。
  *
- * 偽物にする（jest.fn にする）のは、次の 5 つ。ふだんは本物と同じ動きで、テストが値を決めたときだけ偽物になる。
- *   useNavigate()         何もしない関数を返す。呼ばれた引数を確かめたいテストは、自分の jest.fn() を返させる
+ * 偽物にする（jest.fn にする）のは、次の 5 つ。何も決めなければ、下の既定の値を返す。
+ *   useNavigate()         何も返さない（undefined）。navigate を呼ぶ画面のテストは、自分の jest.fn() を返させる
  *                         jest.mocked(useNavigate).mockReturnValue(navigate as never)
- *   useParams()           何も返さない（undefined）。jest.mocked(useParams).mockReturnValue({ id: "1" }) で値を決める。
+ *   useParams()           {}。jest.mocked(useParams).mockReturnValue({ id: "1" }) で値を決める。
  *                         URL から取りたいテストは、mockImplementation(本物) で、本物に戻す
  *   useLocation()         ルート（pathname: "/"）。jest.mocked(useLocation).mockReturnValue(...) で値を決める。
  *                         initialEntries の URL を見たいテストは、mockImplementation(本物) で、本物に戻す
  *   useOutletContext()    既定は {}。jest.mocked(useOutletContext).mockReturnValue(...) で値を決める
- *   useSearchParams()     本物。jest.mocked(useSearchParams).mockReturnValue([new URLSearchParams("a=1"), jest.fn()])
+ *   useSearchParams()     [空の URLSearchParams, jest.fn()]。jest.mocked(useSearchParams).mockReturnValue([new URLSearchParams("a=1"), setSearchParams])
  * 残り（MemoryRouter、NavLink、Navigate など）は、本物をそのまま export している。
  * 使うテストは、"react-router" から、ふつうに import する（jest.mocked で包むと、型が付く）。
  * 値は、各テストの前に、自動で初期値に戻る（test/jest.setup.ts）。
@@ -28,12 +28,11 @@ const actual =
 export const { MemoryRouter, Routes, Route, NavLink, Navigate, generatePath } =
   actual;
 
-// useNavigate の既定が返す関数。毎回同じもの（useEffect の依存に入れても、再描画を繰り返さない）
-const defaultNavigate = jest.fn();
-
-// 偽物にするもの。作った直後は、本物と同じ動き。テストが mockReturnValue などで決めたときだけ偽物になる
-export const useNavigate = jest.fn<typeof actual.useNavigate>(() => defaultNavigate as never);
-export const useParams = jest.fn<typeof actual.useParams>();
+// 偽物にするもの。何も決めなければ、既定の値を返す（本番の使い方に合わせてある）
+export const useNavigate = jest.fn<typeof actual.useNavigate>();
+// useParams と useOutletContext は、戻り値の型を呼ぶ側が決めるジェネリクスなので、型の指定（<typeof …>）をしない
+const defaultParams = () => ({});
+export const useParams = jest.fn(defaultParams);
 // 何も決めなければ、ルート（/）にいることにする。URL を見るテストは、本物に戻すか、mockReturnValue で決める
 const defaultLocation = {
   pathname: "/",
@@ -42,21 +41,30 @@ const defaultLocation = {
   state: null,
   key: "default",
 };
-export const useLocation = jest.fn<typeof actual.useLocation>(() => defaultLocation);
+export const useLocation = jest.fn<typeof actual.useLocation>(
+  () => defaultLocation,
+);
 // Outlet の外では、本物は undefined を返す。偽物は、何も決めなければ {} を返す
-export const useOutletContext = jest.fn<typeof actual.useOutletContext>(
-  () => ({}) as never,
-);
-export const useSearchParams = jest.fn<typeof actual.useSearchParams>(
-  actual.useSearchParams,
-);
+const defaultOutletContext = () => ({});
+export const useOutletContext = jest.fn(defaultOutletContext);
+
+const mockSetSearchParams = jest.fn();
+export const useSearchParams = jest.fn<typeof actual.useSearchParams>(() => [
+  new URLSearchParams(),
+  mockSetSearchParams,
+]);
 
 /** 各テストの前に、自動で呼ばれる（test/jest.setup.ts）。全部、作った直後の動きに戻す */
 export const resetRouterMock = () => {
-  defaultNavigate.mockReset();
-  useNavigate.mockReset().mockImplementation(() => defaultNavigate as never);
-  useParams.mockReset();
+  useNavigate.mockReset();
+  useParams.mockReset().mockImplementation(defaultParams);
   useLocation.mockReset().mockImplementation(() => defaultLocation);
-  useOutletContext.mockReset().mockImplementation(() => ({}) as never);
-  useSearchParams.mockReset().mockImplementation(actual.useSearchParams);
+  useOutletContext.mockReset().mockImplementation(defaultOutletContext);
+  mockSetSearchParams.mockReset();
+  useSearchParams
+    .mockReset()
+    .mockImplementation(() => [
+      new URLSearchParams(),
+      mockSetSearchParams as never,
+    ]);
 };

@@ -22,7 +22,6 @@ beforeEach(() => {
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -88,10 +87,6 @@ const searchedState = (
 });
 
 describe("CenterManage", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it("初期表示（未検索）のときは、検索結果やメッセージが表示されない", () => {
     setupWithStore(<CenterManage />, {
       reducers,

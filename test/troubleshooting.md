@@ -49,6 +49,7 @@ yarn jest src/pages/SS.test.tsx -t "EN-01"
 | `not wrapped in act(...)` | 第 4.1 |
 | `Exceeded timeout` / `Timed out in waitFor` | 第 4.2 |
 | 1 本だと通る。まとめると落ちる | 第 5 章 |
+| モックが何を返すか分からない | 第 5.4 |
 | 通るけれど、怪しい | 第 6 章 |
 
 ---
@@ -117,6 +118,7 @@ screen.debug();
 1. **非同期かどうか**を考えます。通信や `useEffect` のあとに出る要素は、`findBy…` か `await waitFor(...)` で待ちます(第 4.2)。
 2. テストの先頭で、コンポーネントが例外を出していないかを見ます。エラーは、出力の上のほうに出ます。
 3. `ui` に渡したものが正しいかを見ます。`setupWithStore` に、必要なスライスの `reducers` を渡し忘れていないかを見ます(第 3.2)。
+4. **渡した状態(`preloadedState`、`makeStore({ ss: … })`)の値が、消えていないか**を見ます。マウントの `useEffect` が取得して、上書きしている可能性があります。`await` 1 つで、上書きされます。API の戻り値で、値を決めます(README 5.5)。
 
 ### 2.3 別の画面が出ているとき
 
@@ -238,35 +240,86 @@ setupWithStore(<Comp />, { reducers, router: { initialEntries: ["/manage/User"] 
 
 **原因はほぼ、前のテストの影響です。**
 
-### 5.1 この設定では、呼び出しの記録が自動で消えない
+### 5.1 自動で戻るものと、戻らないもの
 
-`jest.config.ts` に `clearMocks` がありません。`jest.fn()` の `mock.calls` は、**テストが変わっても残ります**。
+`jest.config.ts` に `clearMocks: true` と `restoreMocks: true` が入っていて、各テストの前に、**呼び出しの記録は消え、`spyOn` は本物に戻ります**。ただし、`mockReturnValue` で決めた値と、使い切らなかった `…Once` は、**残ります**。
 
-```ts
-afterEach(() => {
-  jest.clearAllMocks();   // 呼び出しの記録を消す
-});
-```
-
-偽物を**違う値に設定し直した**なら、`mockReset` か `mockImplementation` で戻します。`react-router` の 5 つのフック(`useNavigate`、`useParams` など)は、各テストの前に、自動で戻ります。
+戻らないものは、`beforeEach` で、既定を入れ直します(README 4.7)。使い切らなかった `…Once` は、`mockReset()` で消します。`react-router` の 5 つのフック(`useNavigate`、`useParams` など)は、各テストの前に、自動で戻ります。
 
 ### 5.2 見つけ方(二分探索)
 
 1. 落ちたテストを、`it.only` にして、通るか見ます。通るなら、前のテストが原因です。
 2. 同じ `describe` の、前のテストを、半分ずつ `it.skip` にします。
 3. 通る組み合わせが見つかったら、**どのテストが、何を残したか**を見ます。残るものは、次のどれかです。
-   - モックの呼び出し記録、`mockReturnValue`
+   - `mockReturnValue` で決めた値、使い切らなかった `…Once`
    - `localStorage`、`document` に足した要素
-   - `jest.spyOn` の、元に戻していないもの
 
 ### 5.3 対処
 
 | 残るもの | 戻し方 |
 |---|---|
-| `jest.fn()` の記録 | `jest.clearAllMocks()` |
-| `jest.spyOn` | `jest.restoreAllMocks()` |
+| `jest.fn()` の記録、`jest.spyOn` | 自動で戻る(`jest.config.ts` の `clearMocks`、`restoreMocks`)。戻らないなら、設定が効いているかを見る |
+| `mockReturnValue` で決めた値 | `beforeEach` で、既定を入れ直す |
+| 使い切らなかった `…Once` | `mockReset()` |
 | `localStorage` | `afterEach` で `localStorage.clear()` |
 | `window` に足したもの | `afterEach` で `delete` する |
+
+### 5.4 いまのモックが、何を返すか調べる
+
+「どの設定が効いていて、何を返すのか」が分からないときの調べ方です。
+
+**調べる道具**
+
+| 知りたいこと | 書き方 | 出るもの |
+|---|---|---|
+| 何を返すように設定されているか(呼ばずに) | `console.log(f.getMockImplementation()?.(引数))` | `mockReturnValue("A")` なら `A`。何も設定していなければ `undefined`。呼び出しの記録は、増えません |
+| 実際に、何回、何で呼ばれて、何を返したか | `console.log(f.mock.calls, f.mock.results)` | `calls = [[1],[2]]`、`results = [{ type: "return", value: "ONCE" }, …]` |
+| そもそも、偽物になっているか | `jest.isMockFunction(x)` | `true` / `false`。`spyOn` が本物に戻されていると `false` |
+| 失敗メッセージで、どのモックか分かるように | `jest.fn().mockName("useFolderNavigation")` | 失敗したときに、名前で表示される |
+
+**どこで決まった値かを、突き止める**
+
+設定は、次の順に動き、**後のものが、前のものを上書き**します。
+
+```
+jest.setup.ts の beforeEach → ファイル直下の beforeEach → describe の beforeEach → it の中
+```
+
+各所に、目印の `console.log` を入れます。`it.only` で 1 本に絞ると、読みやすくなります。
+
+```ts
+beforeEach(() => { console.log("① ファイル直下"); /* … */ });
+describe("A", () => {
+  beforeEach(() => { console.log("② describe A"); /* … */ });
+  it("…", () => {
+    console.log("③ it の中。いま:", f.getMockImplementation()?.());
+  });
+});
+```
+
+最後に出た目印が、最後に値を決めた場所です。
+
+**何が返ったかを、毎回、見たいとき**(実装を包む)
+
+```ts
+const original = f.getMockImplementation();
+f.mockImplementation((...args) => {
+  const result = original?.(...args);
+  console.log("呼ばれた:", args, "→ 返した:", result);
+  return result;
+});
+```
+
+**症状から見る**
+
+| 症状 | 見るもの |
+|---|---|
+| 思っていない値が返る | `getMockImplementation()?.()` の値。前の `describe` で決めた値が、残っていないか(ファイル直下の `beforeEach` に、既定を置く。README 4.7) |
+| 1 回目だけ違う値が返る | `results` の最初の値。使い切らなかった `…Once` が、残っていないか |
+| 偽物が効いていない | `jest.isMockFunction(x)`。`false` なら、ファイル直下の `spyOn` が、最初のお掃除で戻された可能性 |
+| 呼ばれたはずなのに、記録がない | `calls`。テストの途中で `mockClear` していないか |
+
+調べ終わったら、`console.log` と、包んだ実装は、消します。
 
 ---
 

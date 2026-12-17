@@ -56,7 +56,6 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
-  jest.restoreAllMocks();
 });
 
 describe("BoxManager: 最初の取得", () => {

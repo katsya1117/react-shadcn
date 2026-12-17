@@ -41,10 +41,6 @@ const makeWrapper = (loginUserCd = "u001") => {
   return Wrapper;
 };
 
-afterEach(() => {
-  jest.restoreAllMocks();
-});
-
 describe("useAreaAdminGate", () => {
   it("確認が終わるまでは checking、管理者の領域なら allowed", async () => {
     let resolve!: (v: { data: ShareArea[] }) => void;

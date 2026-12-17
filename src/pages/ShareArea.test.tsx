@@ -11,7 +11,6 @@ import { ssSliceReducer } from "@/redux/slices/ssSlice";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -49,10 +48,6 @@ const renderShareArea = (
     },
   });
 
-
-afterEach(() => {
-  jest.restoreAllMocks();
-});
 
 const myCenter = () => screen.getByRole("region", { name: "My Center" });
 const myCollaboration = () =>

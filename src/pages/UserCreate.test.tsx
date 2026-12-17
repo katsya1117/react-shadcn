@@ -134,10 +134,6 @@ jest.mock("@/redux/slices/userSlice", () => {
 });
 
 describe("UserCreate", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it("検索ボタンで getAdUserList を dispatch する", async () => {
     const { user, dispatchSpy } = setupWithStore(<UserCreate />, {
       reducers: { user: userSliceReducer },

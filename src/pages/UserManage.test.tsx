@@ -7,7 +7,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { screen, waitFor } from "@testing-library/react";
 import { createMockPagination, setup, setupWithStore as baseSetupWithStore } from "@test-utils";
 import { Provider } from "react-redux";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import UserManage from "./UserManage";
 
 // URL（initialEntries）を見るテストなので、useLocation は本物にする
@@ -89,10 +89,6 @@ const setupUserManageWithRouterState = (routerState: unknown) => {
 };
 
 describe("UserManage", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
   it("初期表示（未検索）のときは、検索結果やメッセージが表示されない", () => {
     setupWithStore(<UserManage />, {
       reducers,
@@ -117,7 +113,9 @@ describe("UserManage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("削除完了stateがあるときはtoastを表示する", async () => {
+  it("削除完了stateがあるときはtoastを表示し、stateをクリアする", async () => {
+    const navigate = jest.fn();
+    jest.mocked(useNavigate).mockReturnValue(navigate as never);
     setupUserManageWithRouterState({ deletedUserCd: "u123" });
 
     await waitFor(() => {
@@ -125,6 +123,7 @@ describe("UserManage", () => {
         "ユーザーu123を削除しました",
       );
     });
+    expect(navigate).toHaveBeenCalledWith(".", { replace: true, state: null });
   });
 
   it("検索ボタンで getUserList を dispatch する", async () => {

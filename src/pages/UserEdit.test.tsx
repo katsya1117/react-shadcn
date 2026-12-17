@@ -16,7 +16,6 @@ import { UserEdit } from "./UserEdit";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -99,7 +98,6 @@ describe("UserEdit", () => {
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
     jest.mocked(useParams).mockReturnValue({});
   });
 

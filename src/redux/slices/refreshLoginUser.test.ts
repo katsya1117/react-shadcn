@@ -40,10 +40,6 @@ beforeEach(() => {
     .mockResolvedValue({ data: meInfo } as never);
 });
 
-afterEach(() => {
-  jest.restoreAllMocks();
-});
-
 describe("refreshLoginUser", () => {
   it("ログインユーザーが未設定（空）なら、何もしない", async () => {
     const store = makeStore("");

@@ -135,7 +135,6 @@ import type { FolderInfo } from "@/types/ss";
 // useNavigate が返す関数。呼ばれた引数を確かめる
 const navigate = jest.fn();
 beforeEach(() => {
-  navigate.mockClear();
   jest.mocked(useNavigate).mockReturnValue(navigate as never);
 });
 
@@ -208,11 +207,6 @@ beforeEach(() => {
   jest
     .spyOn(BoxApi.prototype, "getFolderCollaborations")
     .mockResolvedValue({ data: [] });
-});
-
-afterEach(() => {
-  jest.restoreAllMocks();
-  jest.clearAllMocks();
 });
 
 
@@ -442,7 +436,6 @@ describe("復元（前回の場所から再開）", () => {
       pathCollection: { entries: [] },
     });
 
-    jest.clearAllMocks();
     const saved = { id: "child-saved", name: "saved-child", pathCollection: { entries: [] } };
     makeStore({
       ss: {

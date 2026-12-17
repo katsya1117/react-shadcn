@@ -21,7 +21,6 @@ beforeEach(() => {
 
 afterEach(() => {
   configureRenderLog({ enabled: false });
-  jest.restoreAllMocks();
 });
 
 describe("isDeepEqual / diffTracked", () => {

@@ -260,17 +260,18 @@ describe("SharedAreaFilter", () => {
 | `.mockReturnValue(v)` | `v` を返す |
 | `.mockResolvedValue(v)` / `.mockRejectedValue(e)` | 成功する / 失敗する Promise を返す |
 | `.mockImplementation(fn)` | 呼ばれたら `fn` を実行する |
-| 各名前の末尾に `Once` | **次の 1 回だけ**。ほかのテストに影響が残りにくい |
+| 各名前の末尾に `Once` | **次の 1 回だけ**。ただし、**使い切らないと、次のテストに残る**（4.7） |
 | `jest.spyOn(obj, "method")` | 本物を見張る。上の指定を足すと差し替えられる。終わったら `mockRestore()` |
 
-**注意: このリポは、モックの記録を自動で消しません。** 呼ばれた回数は、同じファイルの次のテストに残ります。
-回数を確かめるなら、`beforeEach(() => jest.clearAllMocks())` を入れます。
+**このリポは、各テストの前に、モックの記録を自動で消し、`spyOn` を本物に戻します**（`jest.config.ts` の `clearMocks`、`restoreMocks`）。ただし、`mockReturnValue` で決めた値は、自動では戻りません。`beforeEach` で、既定を決めます（4.7）。
 
 | 掃除 | 消えるもの |
 |---|---|
 | `jest.clearAllMocks()` | 呼び出しの記録 |
-| `jest.resetAllMocks()` | 記録と、設定した戻り値 |
-| `jest.restoreAllMocks()` | `spyOn` を本物に戻す |
+| `jest.resetAllMocks()` | 記録と、設定した戻り値（`spyOn` は、本物に戻らず、`undefined` を返す） |
+| `jest.restoreAllMocks()` | `spyOn` を本物に戻す（`jest.fn` の戻り値と記録は、消えない） |
+
+何が、いつ、消えるかの一覧は、**4.7** にあります。
 
 ### 4.3 ファイルごと差し替える
 
@@ -335,15 +336,15 @@ jest.mock("@/components/common/Information/Information", () => ({
 
 **`react-router` の偽物と、本物にする方法**
 
-直下の [`__mocks__/react-router.tsx`](../__mocks__/react-router.tsx) が、**全テストで自動的に効きます**。`jest.fn` にしているのは、**5 つのフック**です。何も決めなければ、`useNavigate` は何もしない関数、`useParams` は `undefined`、`useLocation` は `pathname: "/"` の場所、`useOutletContext` は `{}`、`useSearchParams` は本物と同じ動きです。`MemoryRouter`、`NavLink`、`Navigate` などは、本物です。
+直下の [`__mocks__/react-router.tsx`](../__mocks__/react-router.tsx) が、**全テストで自動的に効きます**。`jest.fn` にしているのは、**5 つのフック**です。何も決めなければ、`useNavigate` は `undefined`、`useParams` は `{}`、`useLocation` は `pathname: "/"` の場所、`useOutletContext` は `{}`、`useSearchParams` は `[空の URLSearchParams, jest.fn()]` を返します。`MemoryRouter`、`NavLink`、`Navigate` などは、本物です。
 
 | フック | 何も決めなかったとき | テストからの操作 |
 |---|---|---|
-| `useNavigate()` | 何もしない関数を返す | `jest.mocked(useNavigate).mockReturnValue(navigate as never)`（`navigate` は、自分で作った `jest.fn()`） |
-| `useParams()` | `undefined`（何も返さない） | `jest.mocked(useParams).mockReturnValue({ id: "1" })`。URL から取りたいテストは、`mockImplementation(jest.requireActual("react-router").useParams)` で本物に戻す（実例: `SS.test.tsx` の「画面に入る」） |
+| `useNavigate()` | `undefined`（`navigate` を呼ぶ画面のテストは、自分の `jest.fn()` を返させる） | `jest.mocked(useNavigate).mockReturnValue(navigate as never)`（`navigate` は、自分で作った `jest.fn()`） |
+| `useParams()` | `{}` | `jest.mocked(useParams).mockReturnValue({ id: "1" })`。URL から取りたいテストは、`mockImplementation(jest.requireActual("react-router").useParams)` で本物に戻す（実例: `SS.test.tsx` の「画面に入る」） |
 | `useLocation()` | ルート（`pathname: "/"`） | `jest.mocked(useLocation).mockReturnValue({ pathname: "/x", search: "", hash: "", state: null, key: "k" })`。`initialEntries` の URL を見たいテストは、`mockImplementation(jest.requireActual("react-router").useLocation)` で本物に戻す（実例: `Header.test.tsx`、`TabsBar.test.tsx`） |
 | `useOutletContext()` | `{}` | `jest.mocked(useOutletContext).mockReturnValue({ k: 1 })` |
-| `useSearchParams()` | 本物 | `jest.mocked(useSearchParams).mockReturnValue([new URLSearchParams("a=1"), jest.fn()])` |
+| `useSearchParams()` | `[空の URLSearchParams, jest.fn()]` | `jest.mocked(useSearchParams).mockReturnValue([new URLSearchParams("a=1"), jest.fn()])` |
 
 `react-router` から、ふつうに `import` します。`jest.mocked` で包むと、渡す値に型が付きます。
 
@@ -403,6 +404,122 @@ export const getUserList = jest.fn((arg) => ({ type: "getUserList", payload: arg
 > **最低限これだけ**: **本物で動くなら、偽物にしない。** 使うときは、テストの先頭に `jest.mock` を明示する。
 > 依存を前もって全部偽物にしようとすると、キリがありません。**動かなかったものだけ**で十分です。
 
+### 4.7 モックは、いつ、何が、リセットされるか
+
+**考え方**
+
+1 つのテストファイルは、1 つの部屋です。部屋に置いたモックは、全部のテストで**共有**です。あるテストがモックをいじると、**次のテストにも、そのまま残ります**。ファイルが変われば、別の部屋になります。
+
+**決まりは、1 つです。**
+
+> **使うモックの「返す値」の既定は、`beforeEach` で、全部、決める。**
+
+テストの中では、変えたいものだけを変えます。次のテストの前に、`beforeEach` が、全部、既定に戻します。
+
+```ts
+beforeEach(() => {
+  // このファイルで使うモックの既定を、全部、ここで決める
+  jest.mocked(useFolderNavigation).mockReturnValue(makeBoxExplorerMock());
+  jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({ data: [] });
+});
+```
+
+**`describe` の中で、値を上書きするとき**
+
+`describe` の `beforeEach` で決めた値は、**その `describe` が終わっても、消えません**。モック自身に書き込まれるので、後ろの `describe` のテストにも、そのまま残ります。
+
+だから、そのモックを使うなら、**ファイル直下の `beforeEach` に、既定の値を必ず置きます**。ファイル直下の `beforeEach` は、全テストの前に、先に動きます。`describe` の `beforeEach` は、その後に動いて、必要なところだけ上書きします。
+
+```ts
+beforeEach(() => {                                   // ファイル直下: 全テストの前。これが実質のリセット
+  jest.mocked(useFoo).mockReturnValue("既定の値");
+});
+
+describe("A", () => {
+  beforeEach(() => {                                 // A のテストだけ、上書き
+    jest.mocked(useFoo).mockReturnValue("A の値");
+  });
+  // ...
+});
+describe("B", () => {
+  // B は、何も書かなくても、ファイル直下の「既定の値」になる
+});
+```
+
+ファイル直下の `beforeEach` が戻すのは、**そこに書いたモックだけ**です。書いていないモックは、前のテストの値が残ります。
+
+あとは、自動です。
+
+| 自動でやってくれること | 誰が |
+|---|---|
+| 呼び出しの記録を、毎回、消す | `jest.config.ts` の `clearMocks: true` |
+| `spyOn` を、毎回、本物に戻す | `jest.config.ts` の `restoreMocks: true` |
+| `react-router` の 5 つのフックを、毎回、既定に戻す | `test/jest.setup.ts` の `resetRouterMock()` |
+
+**例外が 1 つ: `…Once`**
+`mockReturnValueOnce` は、**使い切らないと、次のテストに残ります**(自動では消えません)。使わないか、使い切ります。
+
+**迷ったとき**
+下の ①〜⑤ は、「なぜ、そうなるのか」の裏づけです。ふつうに書くときは、読まなくて構いません。落ちたときだけ、見てください。
+
+**① どんな状態があるか**
+
+| 状態 | 例 |
+|---|---|
+| ① 返す値・実装 | `mockReturnValue("a")`、`mockImplementation(fn)`、`jest.fn(() => "init")` の `() => "init"` |
+| ② 呼び出しの記録 | `mock.calls`、`toHaveBeenCalledTimes(…)` が見ているもの |
+| ③ `…Once` の待ち行列 | `mockReturnValueOnce("x")`。**使い切らないと残る** |
+| ④ `spyOn` の差し替え | 本物のメソッドが、偽物に置き換わっている状態 |
+
+**② 操作ごとに、何が消えるか(実測)**
+
+Jest 30 で、実際に動かして確かめた結果です(○ = 消える/戻る、× = 残る)。
+
+| 操作 | ① 返す値・実装 | ② 呼び出しの記録 | ③ Once | ④ `spyOn` の差し替え |
+|---|---|---|---|---|
+| `mockClear()` / `jest.clearAllMocks()` | × 残る | ○ 消える | × 残る | × 差し替えたまま |
+| `mockReset()` / `jest.resetAllMocks()` | ○ 消える（`undefined` を返す）**`jest.fn(実装)` の初期実装も消える** | ○ 消える | ○ 消える | × **差し替えたまま。返す値が `undefined` になる**（本物には戻らない） |
+| `jest.restoreAllMocks()` | × 残る（`jest.fn` には効かない） | × 残る | × 残る | ○ 本物に戻る |
+| `mockRestore()`（`spyOn` の戻り値に付ける） | — | ○ 消える | — | ○ 本物に戻る |
+| `beforeEach` で `mockReturnValue(v)` を入れ直す | ○ 上書きされる | × 残る | × **残る** | × 変わらない |
+
+**ここが、つまずきやすい点です。**
+
+- `restoreAllMocks()` は、`jest.fn()` の**返す値も記録も、消しません**。`spyOn` だけを元に戻します。
+- `mockReset()` を `spyOn` に付けても、**本物には戻りません**。`undefined` を返す偽物になります。本物に戻すのは、`restoreAllMocks` か `mockRestore` です。
+- `mockReset()` は、`jest.fn(() => "init")` の `"init"` も消します。`jest.mock` の中の既定の実装（`useAreaAdminGate` の `"allowed"` など）も、消えます。
+- `mockClear()` は、`mockReturnValue` で決めた値を**消しません**。「記録を消した」だけです。
+
+**③ 設定で自動にできるもの(`jest.config.ts`)**
+
+実測した結果です。このリポは、**`clearMocks` と `restoreMocks` を入れています**（`resetMocks` は入れていません）。
+
+| 設定 | 毎テストの前に、自動で起きること | 注意 |
+|---|---|---|
+| `clearMocks: true` | ② 呼び出しの記録が消える | ①③④は残る |
+| `restoreMocks: true` | ④ `spyOn` が本物に戻る | `jest.fn` の ①②③ は残る |
+| `resetMocks: true` | ①②③が消える。`spyOn` は `undefined` を返す偽物になる | **`jest.fn(実装)` や `__mocks__` の既定の実装も消える**ので、既存のテストの前提が崩れる |
+
+**④ このリポで、どこで、何がリセットされるか**
+
+| 範囲 | 場所 | 何をする |
+|---|---|---|
+| 全テスト(自動) | `jest.config.ts` の `clearMocks: true`、`restoreMocks: true` | ② 呼び出しの記録が消え、④ `spyOn` が本物に戻る。**①と③は戻らない** |
+| 全テスト(自動) | `test/jest.setup.ts` の `beforeEach` → `resetRouterMock()` | `react-router` の 5 つのフックを `mockReset()` して、既定の動きを入れ直す。**①②③が全部、毎回戻る** |
+| そのファイルの全テスト | ファイル直下の `beforeEach` | 既定の値を入れる。例: `SS.test.tsx` の `useFolderNavigation`、`getFolderCollaborations` |
+| ある `describe` だけ | その `describe` の `beforeEach` / `afterEach` | 例: 「画面に入る」の `useParams` を本物に戻す `beforeEach`、`mockGate("allowed")` の `afterEach` |
+| 1 つのテスト | テストの中 | `mockReturnValue` などで、そのテストだけ変える。**戻す処理は、上のどれかが担う** |
+
+下の階層ほど、後に動くので、上の既定を上書きできます(全テスト → ファイル → `describe` → テスト)。
+
+**⑤ 漏れていないことを、確かめる方法**
+
+```bash
+yarn jest --randomize --seed=1   # テストの順番を、ランダムに入れ替えて流す
+```
+
+順番を入れ替えて、落ちるテストがあれば、前のテストの状態を引き継いでいます。`--seed` を変えて、何回か流します。落ちたときは、同じ `--seed` で再現できます。
+
 ---
 
 ## 5. 非同期のテスト
@@ -461,6 +578,52 @@ spy.mockRestore();   // 後片付け
 
 > **最低限これだけ**: **成功と失敗の 2 件**を書き、結果は `await waitFor` で待つ。
 > 通信のタイミングの組み合わせは、キリがありません。**古い返事が新しい表示を上書きすると困る箇所**だけ追加します（実例 9.8）。
+
+### 5.5 「状態を渡す」と「API の戻り値を決める」の使い分け
+
+画面に出したい値(一覧など)を決めるには、**2 つの方法**があります。
+
+| 方法 | やること | 例 |
+|---|---|---|
+| A. 状態を渡す | `makeStore({ ss: { collaborationsByFolderId: … } })` のように、ストアの初期状態に、値を入れる | `preloadedState` |
+| B. API の戻り値を決める | `jest.spyOn(BoxApi.prototype, "getFolderCollaborations").mockResolvedValue({ data: […] })` | 通信を偽物にする |
+
+**どちらを使うかは、「描画のあとに、状態を書き換えるものがあるか」で決めます。**
+
+**① テストの値は、「`expect` の行に来たとき」に評価される**
+
+- テストは、上から順に実行されるだけです。「描画や副作用が終わるまで、自動で待つ」ことは、ありません。待つには、`await` か `waitFor` を、自分で書きます。
+- `render()`(`setup`、`setupWithStore`、`makeStore` の中)が戻った時点で終わっているのは、**最初の描画と、`useEffect` の実行まで**です。`useEffect` の中で始めた通信の**結果は、まだ反映されていません**(Promise は、次の `await` で解決します)。
+- `waitFor` は、**条件を満たした最初の瞬間**に終わります。「すべて終わったとき」ではありません。1 回目の確認は、すぐ行われます。
+
+**② 描画のあとに状態を書き換えるものがあると、渡した状態は、上書きされる**
+
+実例は、`SS` の一覧です。`SS` は、マウントすると、`useEffect` で `getFolderCollaborations` を dispatch します。取得が成功すると、一覧は、API の戻り値で置き換わります。
+
+`SS.test.tsx` で、実際に確かめた結果です(状態に「行 A」を渡し、API は空の一覧を返す設定)。
+
+| 確認した場所 | API の呼び出し回数 | 画面の行 |
+|---|---|---|
+| `makeStore()` の直後(同期) | 1 回 | **行 A が出ている** |
+| `await waitFor(…)` を 1 つ挟んだ後 | 1 回 | **空になっている** |
+| `waitFor(行 A がある)` | — | **通ってしまう**(1 回目の確認が、上書きの前に走るため) |
+
+- 取得は、`await` 1 つで済みます。上書きは、思ったより早く起きます。
+- 「行 A が出ている」ことを確かめるテストが、**たまたま通る**ことがあります。上書きの前に確認したからです。そのあとで操作(`user.click`)をすると、行 A は、もうありません。
+
+**③ 使い分け**
+
+| 状況 | 使う方法 |
+|---|---|
+| 描画のあとに、状態を書き換えるものが**ない**(`useEffect` で取得しない、`dispatch` しない) | **A. 状態を渡す**。いちばん簡単です |
+| 描画のあとに、**取得が成功して**、状態を書き換える | **B. API の戻り値を決める**。確認するタイミングに、左右されません |
+| 取得を**失敗させたい** | `mockRejectedValue`。取得が失敗すると、状態は書き換わらないので、**状態を渡して、「前の一覧が残る」ことを確かめられる**(`SS.test.tsx` の CL-06) |
+| 取得を**終わらせたくない**(一覧が未取得の状態を保ちたい) | `mockReturnValue(new Promise(() => {}))`(`SS.test.tsx` の AD-03) |
+
+迷ったら、**コンポーネントの `useEffect` を読み**ます。マウントのときに `dispatch` や取得をしているなら、B を使います。
+
+> **最低限これだけ**: 描画のあとに状態を書き換えるものが無ければ、状態を渡す。あれば、API の戻り値を決める。
+> 「`expect` が通った」だけでは、安心できません。**確認した時点が、上書きの前ではないか**を疑います。
 
 ---
 

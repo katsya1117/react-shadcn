@@ -108,7 +108,6 @@ afterEach(() => {
   delete (window as unknown as { Box?: unknown }).Box;
   localStorage.removeItem("box_dev_token");
   configureBoxDevToken({ enabled: false });
-  jest.restoreAllMocks();
 });
 
 describe("useBoxExplorer: 表示", () => {
